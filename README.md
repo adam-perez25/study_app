@@ -81,6 +81,7 @@ The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/a
 
 - **Backup (export and import):** all your data lives in one localStorage key (`study-timer-v1`), so wiping `%APPDATA%\study-timer` or changing computers loses it. Add two buttons in Settings: "Export data" saves the whole `state` as a JSON file (through a save dialog in main, like `share:save-image`), and "Import data" reads one back, checks it looks like a Study Timer backup, asks to confirm, and replaces the current data. Run the same `??=` migration after importing. Test the validation as a pure function.
 - **Planner nudges:** the planner only shows numbers when you open it. Show "behind by 40 min" and "3 days left" on the Today's plan card and on each plan row, using data that already exists (`planMissing`, `planStudied`, the deadline). Keep the maths in a pure function with tests, because planner reminders will reuse it.
+- **Session finish time:** during a session, show the clock time it will end next to the time left, for example "1:43:54 left · ends at 14:32". Work it out from now plus the time left in all the remaining blocks, so it moves later while you're paused and earlier when you skip. Keep the maths in a pure function with tests (fake `Date`), and format the time in `en-GB` 24-hour style.
 - **Plan checklist for topics:** give each plan an optional list of topics or chapters (for example "Unit 3 - Waves") that you tick off, with "3/8 topics" shown next to the time bar. Add a `topics` field to `plans` with a `??=` default and a small editor in the plan form.
 - **Planner reminders:** a Windows notification when the app starts, or at a time you choose, such as "Exam in 3 days, you're 2h behind". Needs a reminder setting and a check in the main process. Build it after planner nudges, which provide the "behind" calculation.
 - **Pull tasks into sessions:** when you start a session for a plan, offer its unticked topics as tasks for the session task list, and tick the topic off the plan when you tick the task. Build it after the plan checklist.
@@ -91,4 +92,4 @@ The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/a
 - **Plan review:** when a deadline passes, show a recap with planned versus studied time and whether the plan was done or missed.
 - **Ranking:** a leaderboard to compare your study time with other people. It needs a login and a server, so it waits until sync exists.
 
-Suggested order: backup, planner nudges, plan checklist, planner reminders, pull tasks into sessions.
+Suggested order: backup, session finish time, planner nudges, plan checklist, planner reminders, pull tasks into sessions.
