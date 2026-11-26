@@ -428,6 +428,20 @@ function currentRemaining() {
   return s.pausedRemaining != null ? s.pausedRemaining : s.endsAt - Date.now();
 }
 
+// When the session will end if it runs on from now: this block's time left plus every later block.
+// While paused or waiting for "I'm back" the clock isn't running, so the end keeps moving later.
+function sessionFinish(s, now) {
+  const remaining = s.pausedRemaining != null ? s.pausedRemaining : s.endsAt - now;
+  const leftMs = Math.max(0, remaining) + s.blocks.slice(s.index + 1).reduce((a, b) => a + b.min * 60000, 0);
+  return { leftMs, endsAt: now + leftMs, stopped: s.pausedRemaining != null };
+}
+
+// A clock time like "14:32" (24-hour, rounded to the nearest minute).
+function fmtTimeOfDay(ms) {
+  const d = new Date(Math.round(ms / 60000) * 60000);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function tick() {
   const s = state.session;
   if (!s) return;
@@ -486,8 +500,9 @@ function tick() {
     pill.append(subjectName(s.subjectId) + (plan ? ` · ${plan.name}` : '')); // the plan this session counts toward
   }
 
-  const laterMs = s.blocks.slice(s.index + 1).reduce((a, b) => a + b.min * 60000, 0);
-  $('totalLeft').textContent = `${fmtClock(remaining + laterMs)} left in the session`;
+  const finish = sessionFinish(s, Date.now());
+  $('totalLeft').textContent = `${fmtClock(finish.leftMs)} left in the session · ends at ${fmtTimeOfDay(finish.endsAt)}`
+    + (finish.stopped ? ' if you resume now' : '');
 
   renderPlanBar($('planLive'), s.blocks, s.index, fraction);
   $('pauseBtn').textContent = s.waiting ? 'I’m back' : s.pausedRemaining != null ? 'Resume' : 'Pause';
