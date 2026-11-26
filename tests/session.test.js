@@ -338,3 +338,39 @@ describe('no breaks', () => {
     expect(app.$('done').classList.contains('hidden')).toBe(false);
   });
 });
+
+describe('session finish time', () => {
+  const left = () => app.$('totalLeft').textContent;
+  const totalMin = () => app.state.session.blocks.reduce((a, b) => a + b.min, 0);
+  const clock = (min) => `${String(12 + Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+  it('shows when the session ends next to the time left', () => {
+    app = startOneHour(); // starts at 12:00
+    expect(left()).toMatch(new RegExp(`left in the session · ends at ${clock(totalMin())}$`));
+  });
+
+  it('moves later while paused and says it counts from resuming', () => {
+    app = startOneHour();
+    const total = totalMin();
+    app.run('togglePause()');
+    app.advance(10 * MIN);
+    expect(left()).toMatch(new RegExp(`ends at ${clock(total + 10)} if you resume now$`));
+    app.run('togglePause()');
+    app.advance(1000);
+    expect(left()).toMatch(new RegExp(`ends at ${clock(total + 10)}$`));
+  });
+
+  it('moves earlier when a block is skipped', () => {
+    app = startOneHour();
+    const total = totalMin();
+    app.run('skipBlock()'); // drops the 25 min focus block
+    app.advance(1000);
+    expect(left()).toMatch(new RegExp(`ends at ${clock(total - 25)}$`));
+  });
+
+  it('sessionFinish adds the later blocks to the current one (pure)', () => {
+    app = startOneHour();
+    const f = app.run(`sessionFinish({ blocks: [{min: 25}, {min: 5}, {min: 30}], index: 1, endsAt: ${DEFAULT_NOW + 2 * MIN}, pausedRemaining: null }, ${DEFAULT_NOW})`);
+    expect(f).toEqual({ leftMs: 32 * MIN, endsAt: DEFAULT_NOW + 32 * MIN, stopped: false });
+  });
+});
