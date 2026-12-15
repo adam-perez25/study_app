@@ -2,6 +2,10 @@
 
 A pomodoro-style study timer for your laptop. Choose how long you want to study, and the app splits it into focus blocks with short breaks between them (and a longer break every few blocks). Add a list of tasks for the session and tick them off as you go.
 
+![Study Timer start screen: pick a duration, a subject and a task list](docs/start.png)
+
+**Quick start (Windows):** `git clone https://github.com/adam-perez25/study_app.git`, then `npm install` and `npm start`. Or download the installer from the [latest release](https://github.com/adam-perez25/study_app/releases/latest).
+
 ## Requirements
 
 - Windows (made and tested there; the desktop shortcut and icon scripts in `tools\` are PowerShell)
