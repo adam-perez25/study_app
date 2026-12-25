@@ -2052,7 +2052,12 @@ function renderDayPanel() {
 
 // Clicking a plan's time in the day panel turns it into a text box: type 1:30, 90 or 1h 30, then Enter.
 function startTimeEdit(btn) {
-  const id = btn.dataset.edit, min = state.planned[planner.selected]?.[id] || 0;
+  const id = btn.dataset.edit;
+  if (planner.stale) { // a box that just closed hasn't been redrawn yet
+    renderPlanner();
+    btn = $('dayPanel').querySelector(`[data-edit="${id}"]`);
+  }
+  const min = state.planned[planner.selected]?.[id] || 0;
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'd-time-input';
@@ -2072,10 +2077,24 @@ function finishTimeEdit(input, keep) {
     const min = parseDuration(input.value);
     if (min == null) { input.classList.add('bad'); return; }
     input.dataset.done = '1';
-    setByHand(planner.selected, input.dataset.plan, min); // up to 12 h; 0 takes the plan off the day
-    save();
+    // Left as it was: nothing to save, and a balanced plan's day must not get pinned by just looking.
+    if (min !== (state.planned[planner.selected]?.[input.dataset.plan] || 0)) {
+      setByHand(planner.selected, input.dataset.plan, min); // up to 12 h; 0 takes the plan off the day
+      save();
+    }
   } else input.dataset.done = '1';
-  renderPlanner();
+  renderAfterPress();
+}
+
+// The box loses focus as soon as the mouse goes down somewhere else. Redrawing right then would remove the
+// button being clicked before the click reaches it, so the redraw waits until the mouse is up.
+let mousePressed = false;
+function renderAfterPress() {
+  if (!mousePressed) return renderPlanner();
+  planner.stale = true;
+  document.addEventListener('mouseup', () => setTimeout(() => {
+    if (planner.stale) renderPlanner(); // unless the click already redrew
+  }), { once: true });
 }
 
 // What was studied for a plan on a day (nothing to show for days still ahead).
@@ -2090,6 +2109,7 @@ function daySummaryExtra(k, items) {
 }
 
 function renderPlanner() {
+  planner.stale = false;
   planner.selected ??= todayKey();
   if (!planner.month) {
     const d = parseKey(planner.selected);
@@ -2353,6 +2373,8 @@ function initPlanner() {
   $('calPrev').addEventListener('click', () => moveMonth(-1));
   $('calNext').addEventListener('click', () => moveMonth(1));
   $('calToday').addEventListener('click', () => selectDay(todayKey()));
+  document.addEventListener('mousedown', () => { mousePressed = true; }, true);
+  document.addEventListener('mouseup', () => { mousePressed = false; }, true);
   $('dayPanel').addEventListener('keydown', (e) => {
     if (!e.target.matches('.d-time-input')) return;
     if (e.key === 'Enter') { e.preventDefault(); finishTimeEdit(e.target, true); }
