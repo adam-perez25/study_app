@@ -1927,14 +1927,34 @@ function resetDay(k) {
 // Where a running plan stands: the days left, and how many minutes behind you are: what was planned on past
 // days and not studied. Studying more than planned today catches up too. Days from before the last
 // "Reset stats" don't count, since what you studied then is gone.
+// A balanced plan moves missed time to later days, so their amounts repeat part of what you already owed.
+// When a day's amount went up, that increase (up to its share of the debt) isn't counted a second time.
 function planNudge(plan, today = todayKey(), planned = state.planned, planHistory = state.planHistory, since = state.progressSince || '') {
   const daysLeft = daysBetween(today, plan.deadline);
   if (planFinished(plan, today, planHistory)) return { daysLeft, behind: 0 };
-  const past = (k) => k >= since && k < today;
-  const owed = Object.keys(planned).filter(past).reduce((a, k) => a + (planned[k][plan.id] || 0), 0);
-  const studied = Object.keys(planHistory).filter(past).reduce((a, k) => a + planStudiedOn(plan, k, planHistory), 0);
+  const days = [...new Set([...Object.keys(planned), ...Object.keys(planHistory)])].filter((k) => k >= since && k < today).sort();
+  let owed = 0, last = 0;
+  for (const k of days) {
+    const min = planned[k]?.[plan.id] || 0;
+    let moved = 0;
+    if (plan.auto && min && owed > 0 && !isPinned(plan, k)) {
+      moved = Math.min(owed / openDays(plan, k), Math.max(0, min - last));
+    }
+    if (min && !isPinned(plan, k)) last = min;
+    owed += min - moved - planStudiedOn(plan, k, planHistory);
+  }
   const extraToday = Math.max(0, planStudiedOn(plan, today, planHistory) - (planned[today]?.[plan.id] || 0));
-  return { daysLeft, behind: Math.max(0, Math.round(owed - studied - extraToday)) };
+  const missing = plan.needMin - planStudied(plan, planHistory);
+  return { daysLeft, behind: Math.max(0, Math.round(Math.min(owed - extraToday, missing))) };
+}
+
+// How many days a balanced plan could use from `from` to its deadline.
+function openDays(plan, from) {
+  let n = 0;
+  for (let k = from; k <= plan.deadline; k = keyAdd(k, 1)) {
+    if ((plan.weekends || (parseKey(k).getDay() + 6) % 7 < 5) && !isPinned(plan, k) && !isDayOff(k)) n++;
+  }
+  return Math.max(1, n);
 }
 
 function fmtDaysLeft(n) { return n === 0 ? 'due today' : `${n} day${n === 1 ? '' : 's'} left`; }

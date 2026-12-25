@@ -65,3 +65,28 @@ describe('where it shows', () => {
     expect(app.run('planNudge(state.plans[0]).behind')).toBe(0);
   });
 });
+
+// A balanced plan moves missed time to later days, so past days add up to more than the plan needs.
+describe('how far behind a balanced plan is', () => {
+  const balanced = (extra) => plan({ auto: true, weekends: true, needMin: 600, ...extra });
+
+  it('does not count the same missed hours again every time they move on', () => {
+    // 10 h over 10 days, two days missed: the second day already carried part of the first.
+    const planned = { '-2': 60, '-1': 67, 0: 67, 1: 67, 2: 67, 3: 67, 4: 67, 5: 67, 6: 67, 7: 67 };
+    expect(nudge({ plans: [balanced({ deadline: day(7) })], planned }).behind).toBe(120);
+  });
+  it('is never more than the plan itself', () => {
+    const planned = { '-3': 200, '-2': 300, '-1': 600, 0: 600 };
+    expect(nudge({ plans: [balanced({ deadline: day(0) })], planned }).behind).toBeLessThanOrEqual(600);
+  });
+  it('takes off what you did study', () => {
+    const planned = { '-2': 60, '-1': 60, 0: 60, 1: 60, 2: 60, 3: 60, 4: 60, 5: 60, 6: 60, 7: 60 };
+    expect(nudge({ plans: [balanced({ deadline: day(7) })], planned, studied: { '-2': 60 } }).behind).toBe(60);
+  });
+});
+describe('a balanced plan you did not open for some days', () => {
+  it('owes each of those days, since nothing was moved', () => {
+    const planned = { '-3': 60, '-2': 60, '-1': 60 };
+    expect(nudge({ plans: [plan({ auto: true, weekends: true, deadline: day(6) })], planned }).behind).toBe(180);
+  });
+});
