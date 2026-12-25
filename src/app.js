@@ -2518,6 +2518,24 @@ function initSettings() {
   });
 }
 
+// ---------- A new day ----------
+
+// The app can stay open past midnight; coming back to it, the screen has to move to the new day.
+let shownDay = todayKey();
+function refreshDay() {
+  if (todayKey() === shownDay) return;
+  shownDay = todayKey();
+  state.daysOff = state.daysOff.filter((k) => k >= shownDay);
+  rebalanceAll(); // missed time moves to the days left
+  save();
+  renderTodayCard();
+  renderTodayPlan();
+  renderPlanPick();
+  const screen = currentScreen();
+  if (screen === 'planner') renderPlanner();
+  if (screen === 'stats') renderStats();
+}
+
 // ---------- Boot ----------
 
 applyTheme(state.settings.theme);
@@ -2533,6 +2551,8 @@ initSettings();
 initSound();
 renderTasks();
 renderTodayCard();
+window.addEventListener('focus', refreshDay);
+document.addEventListener('visibilitychange', refreshDay);
 // Give badges you already qualify for without announcing them (e.g. the first run after updating).
 // If a session is being resumed, they wait so its done screen can announce them.
 if (!state.session) checkAchievements();
