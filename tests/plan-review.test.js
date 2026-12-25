@@ -36,3 +36,17 @@ describe('review of a finished balanced plan', () => {
     expect(card({ p: plan({ auto: true, needMin: 300 }), planned: { '-3': 300, '-2': 300 } })).not.toContain('You planned');
   });
 });
+
+describe('a plan that stopped being balanced', () => {
+  it('has no review either, its old days still hold the moved hours', () => {
+    expect(card({ p: plan({ wasAuto: true }), planned: { '-3': 300, '-2': 300 } })).not.toContain('You planned');
+  });
+  it('remembers it was balanced when you turn balancing off', () => {
+    const app = loadApp({ saved: {
+      settings: { hours: 1, minutes: 0, focusLen: 25, shortLen: 5, longLen: 15, longEvery: 4 }, tasks: [], session: null,
+      subjects: [{ id: 's1', name: 'Maths', color: 0, hidden: false }], plans: [plan({ auto: true, deadline: day(5) })],
+    } });
+    app.run("openPlanForm(state.plans[0]); $('planAutoFill').checked = false; savePlanForm({ preventDefault() {} })");
+    expect(app.state.plans[0]).toMatchObject({ wasAuto: true });
+  });
+});

@@ -90,3 +90,9 @@ describe('a balanced plan you did not open for some days', () => {
     expect(nudge({ plans: [plan({ auto: true, weekends: true, deadline: day(6) })], planned }).behind).toBe(180);
   });
 });
+
+describe('the day of a stats reset', () => {
+  it('is not counted as missed the day after, what you studied then was erased', () => {
+    expect(nudge({ planned: { '-1': 60 }, progressSince: day(-1) }).behind).toBe(0);
+  });
+});
