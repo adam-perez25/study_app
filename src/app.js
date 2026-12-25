@@ -2776,6 +2776,7 @@ function renderSettings() {
   renderSubjectEdit();
   $('autoStartFocusSettings').checked = state.settings.autoStartFocus;
   $('goalInput').value = state.settings.dailyGoal;
+  $('undoImportBtn').hidden = !localStorage.getItem(BEFORE_IMPORT_KEY);
   renderReminder();
 }
 
@@ -2961,18 +2962,38 @@ async function restoreBackup(text) {
     yes: 'Replace my data',
     no: 'Cancel',
   });
-  if (!ok) return;
+  if (ok) replaceData(JSON.stringify(data));
+}
+
+const BEFORE_IMPORT_KEY = `${STORAGE_KEY}-before-import`;
+
+// Saves new data over the current one, keeping the current one for "Undo last import", and starts again.
+function replaceData(json) {
   if (state.session) return dataStatus('Finish your session first.');
   try {
     const current = localStorage.getItem(STORAGE_KEY);
-    if (current) localStorage.setItem(`${STORAGE_KEY}-before-import`, current);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch { return dataStatus('Couldn’t save the imported data, so nothing was changed.'); }
+    if (current) localStorage.setItem(BEFORE_IMPORT_KEY, current);
+    localStorage.setItem(STORAGE_KEY, json);
+  } catch { return dataStatus('Couldn’t save that data, so nothing was changed.'); }
   reloadApp();
+}
+
+async function undoImport() {
+  if (state.session) return dataStatus('Finish your session first.');
+  const before = localStorage.getItem(BEFORE_IMPORT_KEY);
+  if (!before) return;
+  const ok = await askConfirm({
+    title: 'Undo the last import?',
+    text: 'The data you had before it comes back, and replaces everything in the app now. You can undo this the same way.',
+    yes: 'Bring my old data back',
+    no: 'Cancel',
+  });
+  if (ok) replaceData(before);
 }
 
 function initData() {
   $('exportDataBtn').addEventListener('click', exportData);
+  $('undoImportBtn').addEventListener('click', undoImport);
   $('importDataBtn').addEventListener('click', async () => {
     dataStatus('');
     if (state.session) return dataStatus('Finish your session before importing.');
