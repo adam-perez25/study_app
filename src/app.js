@@ -38,6 +38,7 @@ state.daysOff ??= []; // ['YYYY-MM-DD']: days balanced plans skip (you can still
 state.planned ??= {}; // { 'YYYY-MM-DD': { planId: minutes planned that day } }
 state.planHistory ??= {}; // { 'YYYY-MM-DD': { planId: focused ms } }: the sessions you did for each plan
 state.settings.planId ??= null; // plan the next session counts toward: a plan id, 'none', or null to pick one automatically
+state.settings.reminder ??= { mode: 'off', time: '18:00' }; // planner reminder: 'off', 'start' or 'time'
 // Days saved before subjects existed were plain totals; keep them as "no subject".
 for (const [k, v] of Object.entries(state.history)) {
   if (typeof v === 'number') state.history[k] = { none: v };
@@ -1945,6 +1946,37 @@ function setTopicDone(planId, topicId, done) {
   if (topic) topic.done = done;
 }
 
+// ---- Planner reminders ----
+// A notification about the plans that need attention, when the app starts or at a time you choose, at most
+// once a day. The app has to be open: it doesn't run in the background.
+const REMINDER_DAYS = 7;  // plans due this soon are mentioned even when you're on track
+const REMINDER_LINES = 3; // Windows cuts longer notifications off
+
+function reminderLines(today = todayKey()) {
+  const due = state.plans.filter((p) => !planFinished(p, today))
+    .map((p) => ({ p, ...planNudge(p, today) }))
+    .filter((x) => x.daysLeft <= REMINDER_DAYS || x.behind > 0)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  const lines = due.slice(0, REMINDER_LINES).map(({ p, daysLeft, behind }) => {
+    const when = daysLeft === 0 ? 'is due today' : daysLeft === 1 ? 'is due tomorrow' : `in ${daysLeft} days`;
+    return `${p.name} ${when}${behind ? `, you’re ${fmtMinutes(behind)} behind` : ''}`;
+  });
+  if (due.length > lines.length) lines.push(`and ${due.length - lines.length} more`);
+  return lines;
+}
+
+function checkReminder() {
+  const { mode, time } = state.settings.reminder, today = todayKey();
+  if (mode === 'off' || state.reminderShown === today) return;
+  const now = new Date();
+  if (mode === 'time' && `${pad(now.getHours())}:${pad(now.getMinutes())}` < time) return;
+  const lines = reminderLines(today);
+  if (!lines.length) return;
+  notify('Study Timer', lines.join('\n'));
+  state.reminderShown = today;
+  save();
+}
+
 // Removes a plan, every hour planned for it and its own progress. The study time itself stays in your stats.
 function removePlan(id) {
   state.plans = state.plans.filter((p) => p.id !== id);
@@ -2667,6 +2699,34 @@ function renderSettings() {
   renderSubjectEdit();
   $('autoStartFocusSettings').checked = state.settings.autoStartFocus;
   $('goalInput').value = state.settings.dailyGoal;
+  renderReminder();
+}
+
+function renderReminder() {
+  const { mode, time } = state.settings.reminder;
+  $('reminderMode').value = mode;
+  $('reminderTime').value = time;
+  $('reminderTimeRow').hidden = mode !== 'time';
+}
+
+function initReminder() {
+  $('reminderMode').addEventListener('change', () => {
+    state.settings.reminder.mode = $('reminderMode').value;
+    save();
+    renderReminder();
+    if (state.settings.reminder.mode !== 'off') requestNotificationPermission();
+    if (state.settings.reminder.mode === 'time') checkReminder();
+  });
+  $('reminderTime').addEventListener('change', () => {
+    if ($('reminderTime').value) state.settings.reminder.time = $('reminderTime').value;
+    save();
+    renderReminder();
+    if (state.settings.reminder.mode === 'time') checkReminder();
+  });
+  renderReminder();
+  checkReminder(); // at start, or a chosen time already gone by
+  // A chosen time can arrive while the app is open. ('start' only means when it starts.)
+  setInterval(() => { if (state.settings.reminder.mode === 'time') checkReminder(); }, 30000);
 }
 
 function initSettings() {
@@ -2755,7 +2815,11 @@ const mapOf = (keyCheck, check) => (v) => isObj(v) && Object.entries(v).every(([
 const shape = (fields) => (v) => isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));
 
 const BACKUP_PARTS = {
-  settings: shape({ theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId), sound: maybe(isObj) }),
+  settings: shape({
+    theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId), sound: maybe(isObj),
+    reminder: maybe(shape({ mode: (v) => ['off', 'start', 'time'].includes(v), time: (v) => isText(v) && /^\d{2}:\d{2}$/.test(v) })),
+  }),
+  reminderShown: maybe(isDay),
   tasks: listOf(shape({ id: (v) => isNum(v) || isId(v), text: isText, done: maybe((v) => typeof v === 'boolean') })),
   history: maybe(mapOf(isDay, (v) => isNum(v) || mapOf(isId, isNum)(v))), // a plain number in old versions
   sessionCount: maybe(isNum),
@@ -2881,6 +2945,7 @@ initPlanner();
 initShare();
 initSettings();
 initData();
+initReminder();
 initSound();
 renderTasks();
 renderTodayCard();

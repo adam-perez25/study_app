@@ -16,7 +16,8 @@ const DEFAULT_NOW = new Date(2026, 9, 28, 12, 0, 0).getTime();
 // saved: data to put in storage before the app starts; rawSaved: the same, as a raw string.
 // desktop: a stand-in for the Electron bridge (window.desktop); without it the app runs as in a plain browser.
 // fullStorage: writing anything new to storage fails from the start, as when the disk is full.
-function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = null, fullStorage = false } = {}) {
+// notifications: an array that collects what the app notifies (without it, the page can't notify).
+function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = null, fullStorage = false, notifications = null } = {}) {
   const dom = new JSDOM(html, { url: 'http://localhost/', runScripts: 'outside-only' });
   const { window } = dom;
 
@@ -44,6 +45,10 @@ function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = n
   };
 
   if (desktop) window.desktop = desktop;
+  if (notifications) {
+    window.Notification = class { constructor(title, options) { notifications.push({ title, body: options?.body }); } };
+    window.Notification.permission = 'granted';
+  }
   if (saved) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   if (rawSaved != null) window.localStorage.setItem(STORAGE_KEY, rawSaved);
   if (fullStorage) window.Storage.prototype.setItem = () => { throw new window.Error('QuotaExceededError'); };

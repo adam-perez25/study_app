@@ -357,6 +357,19 @@
       </div>
 
       <div class="card">
+        <h2>Planner reminders</h2>
+        <label>Remind me
+          <select id="reminderMode">
+            <option value="off">Never</option>
+            <option value="start">When the app starts</option>
+            <option value="time">At a time I choose</option>
+          </select>
+        </label>
+        <div class="row" id="reminderTimeRow"><label>Time <input id="reminderTime" type="time"></label></div>
+        <p class="summary">A Windows notification about plans due within a week or that you’re behind on, at most once a day. Study Timer has to be open.</p>
+      </div>
+
+      <div class="card">
         <h2>Data</h2>
         <div class="data-buttons">
           <button id="exportDataBtn">Export data</button>
