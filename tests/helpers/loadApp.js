@@ -58,8 +58,16 @@ function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = n
     saved: () => JSON.parse(window.localStorage.getItem(STORAGE_KEY)),
     now: () => window.__getNow(),
     setNow: (t) => window.__setNow(t),
-    // Moves the clock forward and lets the timer notice, like the app's 250 ms tick does.
-    advance(ms) { window.__setNow(window.__getNow() + ms); window.eval('tick()'); },
+    // Time goes by with the app running: the clock moves in small steps and the timer notices each one,
+    // like the app's 250 ms tick does.
+    advance(ms) {
+      for (let left = ms; left > 0; left -= 5000) {
+        window.__setNow(window.__getNow() + Math.min(left, 5000));
+        window.eval('tick()');
+      }
+    },
+    // The laptop sleeps: the clock jumps and the timer only notices on waking.
+    sleep(ms) { window.__setNow(window.__getNow() + ms); window.eval('tick()'); },
     close: () => window.close(),
   };
   return app;
