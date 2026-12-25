@@ -351,6 +351,7 @@ function renderTaskList(ul, { readonly = false } = {}) {
     cb.checked = task.done;
     cb.addEventListener('change', () => {
       task.done = cb.checked;
+      if (task.topicId) setTopicDone(task.planId, task.topicId, cb.checked);
       save();
       renderTasks();
     });
@@ -379,6 +380,7 @@ function renderTasks() {
   renderTaskList($('taskListSetup'));
   renderTaskList($('taskListLive'));
   renderTaskList($('taskListDone'), { readonly: true });
+  renderTopicOffer(); // a topic already in the list isn't offered again
 }
 
 // ---------- Running session ----------
@@ -1943,7 +1945,59 @@ function topicCount(plan) {
 function newTopicId() { return `t${Date.now()}${Math.random().toString(36).slice(2, 7)}`; }
 function setTopicDone(planId, topicId, done) {
   const topic = planById(planId)?.topics?.find((t) => t.id === topicId);
-  if (topic) topic.done = done;
+  if (!topic) return;
+  topic.done = done;
+  syncTopicTasks(planById(planId));
+}
+// A task made from a topic ({ planId, topicId }) is the same piece of work: it follows the topic's name and tick.
+function syncTopicTasks(plan) {
+  for (const task of state.tasks) {
+    const topic = task.planId === plan.id && plan.topics?.find((t) => t.id === task.topicId);
+    if (topic) { task.text = topic.text; task.done = !!topic.done; }
+  }
+}
+
+// The unticked topics of the plan the next session counts toward that aren't tasks yet.
+function topicsToOffer() {
+  const plan = planById(currentPlanId());
+  const taken = new Set(state.tasks.filter((t) => t.planId === plan?.id).map((t) => t.topicId));
+  return { plan, topics: (plan?.topics || []).filter((t) => !t.done && !taken.has(t.id)) };
+}
+
+function addTopicTasks(ids) {
+  const { plan, topics } = topicsToOffer();
+  for (const t of topics.filter((x) => ids.includes(x.id))) {
+    state.tasks.push({ id: Date.now() + Math.random(), text: t.text, done: false, planId: plan.id, topicId: t.id });
+  }
+  save();
+  renderTasks();
+}
+
+function renderTopicOffer() {
+  const { topics } = topicsToOffer(), el = $('topicOffer');
+  el.hidden = !topics.length;
+  el.innerHTML = '';
+  if (!topics.length) return;
+  const label = document.createElement('span');
+  label.className = 'field-label';
+  label.textContent = 'Topics left in this plan';
+  el.appendChild(label);
+  for (const t of topics) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.topic = t.id;
+    b.textContent = `+ ${t.text}`;
+    el.appendChild(b);
+  }
+  if (topics.length > 1) {
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'chip add';
+    all.dataset.all = '';
+    all.textContent = 'Add all';
+    el.appendChild(all);
+  }
 }
 
 // ---- Planner reminders ----
@@ -2360,6 +2414,7 @@ function pickTodayPlan(id) {
 function renderPlanPick() {
   const plans = activePlans(currentSubjectId());
   $('planPick').hidden = !plans.length;
+  renderTopicOffer();
   const el = $('planOptions');
   el.innerHTML = '';
   if (!plans.length) return;
@@ -2534,6 +2589,7 @@ function savePlanForm(e) {
   addFormTopic(); // a topic typed but not added yet
   const topics = planFormTopics.map((t) => ({ ...t, text: t.text.trim() })).filter((t) => t.text);
   if (topics.length) plan.topics = topics; else delete plan.topics;
+  syncTopicTasks(plan);
   if (!cur) state.plans.push(plan);
   if (plan.auto) rebalancePlan(plan);
   save();
@@ -2542,10 +2598,16 @@ function savePlanForm(e) {
   renderPlanner();
   renderTodayPlan();
   renderPlanPick();
+  renderTasks();
 }
 
 function initPlanner() {
   $('planBtn').addEventListener('click', () => show('planner'));
+  $('topicOffer').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    addTopicTasks(b.dataset.topic ? [b.dataset.topic] : topicsToOffer().topics.map((t) => t.id));
+  });
   $('planOptions').addEventListener('change', (e) => {
     if (e.target.name !== 'planPick') return;
     state.settings.planId = e.target.value; // a plan id, or 'none'
@@ -2820,7 +2882,9 @@ const BACKUP_PARTS = {
     reminder: maybe(shape({ mode: (v) => ['off', 'start', 'time'].includes(v), time: (v) => isText(v) && /^\d{2}:\d{2}$/.test(v) })),
   }),
   reminderShown: maybe(isDay),
-  tasks: listOf(shape({ id: (v) => isNum(v) || isId(v), text: isText, done: maybe((v) => typeof v === 'boolean') })),
+  tasks: listOf(shape({
+    id: (v) => isNum(v) || isId(v), text: isText, done: maybe((v) => typeof v === 'boolean'), planId: maybe(isId), topicId: maybe(isId),
+  })),
   history: maybe(mapOf(isDay, (v) => isNum(v) || mapOf(isId, isNum)(v))), // a plain number in old versions
   sessionCount: maybe(isNum),
   sessionLog: maybe(listOf(isDay)),

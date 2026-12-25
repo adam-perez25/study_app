@@ -553,6 +553,10 @@ body.paused .time { opacity: .5; }
 .d-foot .sum b { color: var(--text); }
 .d-foot .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 /* "Counts toward" on the start screen: which plan the session is for */
+.topic-offer { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.topic-offer .field-label { flex-basis: 100%; }
+.topic-offer[hidden] { display: none; }
+.topic-offer .chip { word-break: break-word; text-align: left; }
 .plan-pick { margin-top: 12px; }
 .plan-pick[hidden] { display: none; }
 .plan-options { display: flex; flex-direction: column; gap: 2px; }
