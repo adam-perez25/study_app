@@ -118,7 +118,9 @@ function openMini(auto) {
     miniWin.setBounds(miniPos);
   });
   miniWin.setBounds(fitOnScreen(miniWin.getBounds())); // in case the screen changed since last time
-  miniWin.on('closed', () => { miniWin = null; });
+  // 'closed' arrives late: by then a new mini timer may be open, which must not be forgotten.
+  const win = miniWin;
+  win.on('closed', () => { if (miniWin === win) miniWin = null; });
 }
 
 // Pushes bounds back inside the free area (not under the taskbar) of the screen the
