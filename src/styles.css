@@ -549,7 +549,9 @@ body.paused .time { opacity: .5; }
 .plan-options .pp-name { font-weight: 600; }
 /* "Today's plan" card on the start screen */
 .today-plan { display: flex; flex-direction: column; gap: 8px; }
-.tp-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
+.tp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; text-align: left; }
+.tp-row .tp-nudge { flex-basis: 100%; padding-left: 20px; color: var(--muted); font-size: .82rem; }
+.tp-row .tp-nudge.behind { color: var(--danger); }
 .tp-row.selected { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
 .tp-row .tp-name { flex: 1; font-weight: 600; }
 .tp-row .tp-time { font-variant-numeric: tabular-nums; }

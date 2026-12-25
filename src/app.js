@@ -1918,6 +1918,21 @@ function resetDay(k) {
   rebalanceAll();
 }
 
+// Where a running plan stands: the days left, and how many minutes behind you are: what was planned on past
+// days and not studied. Studying more than planned today catches up too. Days from before the last
+// "Reset stats" don't count, since what you studied then is gone.
+function planNudge(plan, today = todayKey(), planned = state.planned, planHistory = state.planHistory, since = state.progressSince || '') {
+  const daysLeft = daysBetween(today, plan.deadline);
+  if (planFinished(plan, today, planHistory)) return { daysLeft, behind: 0 };
+  const past = (k) => k >= since && k < today;
+  const owed = Object.keys(planned).filter(past).reduce((a, k) => a + (planned[k][plan.id] || 0), 0);
+  const studied = Object.keys(planHistory).filter(past).reduce((a, k) => a + planStudiedOn(plan, k, planHistory), 0);
+  const extraToday = Math.max(0, planStudiedOn(plan, today, planHistory) - (planned[today]?.[plan.id] || 0));
+  return { daysLeft, behind: Math.max(0, Math.round(owed - studied - extraToday)) };
+}
+
+function fmtDaysLeft(n) { return n === 0 ? 'due today' : `${n} day${n === 1 ? '' : 's'} left`; }
+
 // Removes a plan, every hour planned for it and its own progress. The study time itself stays in your stats.
 function removePlan(id) {
   state.plans = state.plans.filter((p) => p.id !== id);
@@ -1938,7 +1953,8 @@ const FINISHED_SHOWN = 5;
 // One plan as a card, with its progress and where it stands.
 function planCard(p, today) {
   const left = daysBetween(today, p.deadline), color = subjectColor(p.subjectId);
-  const due = left < 0 ? 'deadline passed' : left === 0 ? 'due today' : `${left} day${left === 1 ? '' : 's'} left`;
+  const due = left < 0 ? 'deadline passed' : fmtDaysLeft(left);
+  const { behind } = planNudge(p, today);
   const card = document.createElement('button');
   card.className = 'pl-card' + (planner.focus === p.id ? ' on' : '');
   card.dataset.plan = p.id;
@@ -1954,7 +1970,8 @@ function planCard(p, today) {
   card.innerHTML = `<span class="pl-name"><span class="dot" style="background:${color}"></span>${escapeHtml(p.name)}</span>` +
     `<span class="pl-meta">${p.type} · ${escapeHtml(subjectName(p.subjectId))} · due ${fmtDayShort(p.deadline)} (${due})${p.weekends && p.auto ? ' · weekends on' : ''}</span>` +
     `<span class="meter"><span class="meter-fill" style="width:${Math.min(100, (studied / p.needMin) * 100)}%"></span></span>` +
-    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead</span>${status}`;
+    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead</span>${status}` +
+    (behind ? `<span class="pl-stat warn">⏰ You’re behind by ${fmtMinutes(behind)}</span>` : '');
   return card;
 }
 
@@ -2241,6 +2258,11 @@ function renderTodayPlan() {
     row.setAttribute('aria-pressed', picked);
     row.innerHTML = `<span class="dot" style="background:${color}"></span><span class="tp-name">${escapeHtml(plan.name)}</span>` +
       `<span class="tp-time">${fmtMinutes(left)}</span><span class="tp-done">${done >= 1 ? `${fmtShort(done)} done` : 'not started'}</span>`;
+    const { behind, daysLeft } = planNudge(plan, today);
+    const nudge = document.createElement('span');
+    nudge.className = 'tp-nudge' + (behind ? ' behind' : '');
+    nudge.textContent = `${behind ? `behind by ${fmtMinutes(behind)} · ` : ''}${fmtDaysLeft(daysLeft)}`;
+    row.appendChild(nudge);
     el.appendChild(row);
   }
 }
@@ -2597,6 +2619,7 @@ function initSettings() {
     if (!reset) return;
     state.history = {};
     state.planHistory = {}; // plans and planned hours stay; the time studied for them starts again
+    state.progressSince = todayKey(); // so the past planned days don't all count as missed
     state.sessionCount = 0;
     state.sessionLog = [];
     state.achievements = {};
@@ -2652,6 +2675,7 @@ const BACKUP_PARTS = {
     created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
   }))),
   daysOff: maybe(listOf(isDay)),
+  progressSince: maybe(isDay),
   planned: maybe(mapOf(isDay, mapOf(isId, isNum))),
   planHistory: maybe(mapOf(isDay, mapOf(isId, isNum))),
 };
