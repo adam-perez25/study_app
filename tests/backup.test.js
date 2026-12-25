@@ -198,3 +198,13 @@ describe('settings in a backup', () => {
     expect(loadApp().run(`parseBackup(${JSON.stringify(wrap(data))})`).error).toBeTruthy();
   });
 });
+
+describe('a backup with an absurd deadline', () => {
+  it('is refused, filling years day by day would freeze the app', () => {
+    const app = loadApp();
+    const file = { app: 'study-timer', version: 1, data: {
+      settings: {}, tasks: [], plans: [{ id: 'p1', name: 'x', type: 'Exam', subjectId: 's1',
+        created: '2026-01-01', deadline: '9999-12-31', needMin: 60, auto: true }] } };
+    expect(app.run(`parseBackup(${JSON.stringify(JSON.stringify(file))}).error`)).toContain('plans');
+  });
+});

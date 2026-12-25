@@ -1932,7 +1932,8 @@ function resetDay(k) {
 function planNudge(plan, today = todayKey(), planned = state.planned, planHistory = state.planHistory, since = state.progressSince || '') {
   const daysLeft = daysBetween(today, plan.deadline);
   if (planFinished(plan, today, planHistory)) return { daysLeft, behind: 0 };
-  const days = [...new Set([...Object.keys(planned), ...Object.keys(planHistory)])].filter((k) => k >= since && k < today).sort();
+  // The day of the reset is left out too: what was studied then before resetting is gone.
+  const days = [...new Set([...Object.keys(planned), ...Object.keys(planHistory)])].filter((k) => k > since && k < today).sort();
   let owed = 0, last = 0;
   for (const k of days) {
     const min = planned[k]?.[plan.id] || 0;
@@ -2073,9 +2074,9 @@ const FINISHED_SHOWN = 5;
 // For a finished plan: what you had planned on its days up to today against what you studied.
 function planReview(p, today, studied) {
   // A balanced plan moves missed time to later days, so adding up its days would count it again and again.
-  if (p.auto || !planFinished(p, today)) return '';
+  if (p.auto || p.wasAuto || !planFinished(p, today)) return '';
   const since = state.progressSince || '';
-  const planned = Object.entries(state.planned).filter(([k]) => k >= since && k <= today)
+  const planned = Object.entries(state.planned).filter(([k]) => k > since && k <= today)
     .reduce((a, [, day]) => a + (day[p.id] || 0), 0);
   return planned ? `<span class="pl-num">You planned ${fmtShort(planned)} and studied ${fmtShort(studied)}</span>` : '';
 }
@@ -2610,6 +2611,8 @@ function dropPlanAfter(plan, deadline) {
   plan.pinned = (plan.pinned || []).filter((k) => k <= deadline);
 }
 
+const MAX_DEADLINE = '2099-12-31';
+
 function savePlanForm(e) {
   e.preventDefault();
   const name = $('planName').value.trim(), deadline = $('planDeadline').value;
@@ -2618,6 +2621,7 @@ function savePlanForm(e) {
   const error = !name ? 'Give the plan a name.'
     : !planFormSubject ? 'Pick the subject this plan is for.'
     : !/^\d{4}-\d{2}-\d{2}$/.test(deadline) || (deadline < today && !(cur && deadline === cur.deadline)) ? 'The deadline can’t be before today.'
+    : deadline > MAX_DEADLINE ? 'That deadline is too far away.'
     : !(hours > 0 && hours <= 500) ? 'Hours needed must be more than 0 and at most 500.'
     : cur && Math.round(hours * 60) < studied ? `You’ve already studied ${fmtShort(studied)} on this plan, so the hours needed can’t be lower.`
     : '';
@@ -2630,7 +2634,10 @@ function savePlanForm(e) {
   if ($('planAutoFill').checked) {
     pinSetByHand(plan, today); // turning balancing on keeps the days you already set
     plan.auto = true;
-  } else { delete plan.auto; delete plan.pinned; } // the days stay as they are, now planned by hand
+  } else { // the days stay as they are, now planned by hand
+    if (plan.auto) plan.wasAuto = true; // those days repeat moved hours, so they can't be added up
+    delete plan.auto; delete plan.pinned;
+  }
   addFormTopic(); // a topic typed but not added yet
   const topics = planFormTopics.map((t) => ({ ...t, text: t.text.trim() })).filter((t) => t.text);
   if (topics.length) plan.topics = topics; else delete plan.topics;
@@ -2917,6 +2924,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isDay = (v) => isText(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isDeadline = (v) => isDay(v) && v <= MAX_DEADLINE; // balancing walks every day up to it
 const isId = (v) => isText(v) && /^[\w.-]{1,60}$/.test(v) && !(v in {}); // not "__proto__" and friends
 const maybe = (check) => (v) => v === undefined || v === null || check(v);
 const isBool = (v) => typeof v === 'boolean';
@@ -2944,7 +2952,7 @@ const BACKUP_PARTS = {
   records: maybe(mapOf(isId, isNum)),
   plans: maybe(listOf(shape({
     id: isId, name: isText, type: (v) => v === 'Exam' || v === 'Project', subjectId: isId,
-    created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
+    created: isDay, deadline: isDeadline, needMin: isNum, pinned: maybe(listOf(isDay)),
     topics: maybe(listOf(shape({ id: isId, text: isText, done: maybe(isBool) }))),
   }))),
   daysOff: maybe(listOf(isDay)),
@@ -2986,10 +2994,13 @@ async function restoreBackup(text) {
   const { data, error } = parseBackup(text);
   if (error) return dataStatus(error);
   const count = (list, word) => `${(list || []).length} ${word}${(list || []).length === 1 ? '' : 's'}`;
+  const undoCopy = localStorage.getItem(BEFORE_IMPORT_KEY)
+    ? ' “Undo last import” still holds the data from before an earlier import. This replaces that copy, so ' +
+      'bring it back and export it first if you need it.' : '';
   const ok = await askConfirm({
     title: 'Replace your data with this backup?',
     text: `The backup has ${count(data.subjects?.filter((s) => !s.deleted), 'subject')}, ${count(data.plans, 'plan')} and ` +
-      `${count(data.sessionLog, 'completed session')}. Everything in the app now is replaced by it.`,
+      `${count(data.sessionLog, 'completed session')}. Everything in the app now is replaced by it.${undoCopy}`,
     yes: 'Replace my data',
     no: 'Cancel',
   });

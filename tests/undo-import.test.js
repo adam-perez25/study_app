@@ -49,3 +49,18 @@ describe('undo the last import', () => {
     expect(app.$('dataStatus').textContent).toContain('session');
   });
 });
+
+describe('a second import', () => {
+  const backup = JSON.stringify({ app: 'study-timer', version: 1, data: data('File') });
+  async function ask(app) {
+    app.run(`restoreBackup(${JSON.stringify(backup)})`);
+    await flush();
+    return app.$('confirmDialog').textContent;
+  }
+  it('warns that it replaces the copy "Undo last import" holds', async () => {
+    expect(await ask(start(JSON.stringify(data('Old'))))).toContain('export it first');
+  });
+  it('says nothing about it the first time', async () => {
+    expect(await ask(start())).not.toContain('export it first');
+  });
+});
