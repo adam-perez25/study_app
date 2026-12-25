@@ -198,6 +198,12 @@ ipcMain.on('mini:command', (_e, cmd) => {
   }
 });
 
+// The windows only show the app's own pages: no going elsewhere and no new windows.
+app.on('web-contents-created', (_e, contents) => {
+  contents.on('will-navigate', (e) => e.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
 // Lets Windows group the taskbar button under the app's own name and icon.
 app.setAppUserModelId('study-timer');
 
