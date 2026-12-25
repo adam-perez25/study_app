@@ -651,6 +651,9 @@ function finishSession(early = false) {
 function initSession() {
   $('pauseBtn').addEventListener('click', togglePause);
   $('skipBtn').addEventListener('click', skipBlock);
+  // A button clicked with the mouse (detail > 0) gives the focus back, so Space keeps meaning pause.
+  // In the capture phase, before the button opens a popup, which would return the focus to it on closing.
+  $('session').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); }, true);
 
   // Mini timer: only available in the desktop app, not in a plain browser.
   if (window.desktop) {
@@ -681,9 +684,12 @@ function initSession() {
     if (end && state.session) finishSession(true);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && state.session && e.target.tagName !== 'INPUT') {
+    // Space on a button, field or open popup belongs to that, not to the timer.
+    if (e.code === 'Space' && state.session
+      && !e.target.closest?.('button, input, select, textarea, summary, a[href], [role="button"]')
+      && !document.querySelector('dialog[open]')) {
       e.preventDefault();
-      togglePause();
+      if (!e.repeat) togglePause();
     }
     // Esc leaves full screen, unless it is closing one of the app's popups.
     if (e.key === 'Escape' && document.body.classList.contains('fullscreen') && !$('confirmDialog').open) {
