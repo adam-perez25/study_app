@@ -406,6 +406,14 @@
         <label class="check"><input id="planWeekends" type="checkbox"> Include weekends (Saturdays and Sundays)</label>
         <p class="summary" id="planWeekendsHint" hidden>Weekends are only used when the hours are balanced automatically.</p>
         <p class="plan-error hint" id="planDeadlineHint" role="status" hidden></p>
+        <div>
+          <span class="field-label">Topics (optional)</span>
+          <ul id="planTopics" class="topic-edit"></ul>
+          <div class="task-form">
+            <input id="planTopicNew" type="text" maxlength="80" placeholder="e.g. Unit 3 - Waves" autocomplete="off" aria-label="New topic">
+            <button type="button" id="planTopicAdd">Add</button>
+          </div>
+        </div>
         <p class="plan-error" id="planError" role="alert"></p>
         <div class="confirm-buttons">
           <button type="button" id="planCancel">Cancel</button>

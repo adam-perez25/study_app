@@ -1710,7 +1710,8 @@ function initStats() {
 // Plans for exams and projects. A subject can have several (an exam and a project, say). Each session counts
 // toward the plan picked under "Counts toward" on the start screen, or toward none, and a plan's progress is
 // only the sessions done for it (state.planHistory), so no study time ever counts twice.
-const planner = { month: null, selected: null, focus: null, finishedOpen: false, finishedAll: false, resetNote: false }; // what the Planner screen shows; not saved
+const planner = { month: null, selected: null, focus: null, finishedOpen: false, finishedAll: false, resetNote: false, openTopics: new Set() }; // what the Planner screen shows; not saved
+let planFormTopics = []; // the popup's copy of the plan's topics, saved only with the plan
 let planFormType = 'Exam', planFormSubject = null, planEditing = null; // planEditing: id of the plan in the popup, or null for a new one
 
 function todayKey() { return dayKey(new Date()); }
@@ -1933,6 +1934,17 @@ function planNudge(plan, today = todayKey(), planned = state.planned, planHistor
 
 function fmtDaysLeft(n) { return n === 0 ? 'due today' : `${n} day${n === 1 ? '' : 's'} left`; }
 
+// The topics of a plan: an optional checklist of chapters or parts, [{ id, text, done }].
+function topicCount(plan) {
+  const list = plan.topics || [];
+  return { done: list.filter((t) => t.done).length, total: list.length };
+}
+function newTopicId() { return `t${Date.now()}${Math.random().toString(36).slice(2, 7)}`; }
+function setTopicDone(planId, topicId, done) {
+  const topic = planById(planId)?.topics?.find((t) => t.id === topicId);
+  if (topic) topic.done = done;
+}
+
 // Removes a plan, every hour planned for it and its own progress. The study time itself stays in your stats.
 function removePlan(id) {
   state.plans = state.plans.filter((p) => p.id !== id);
@@ -1970,7 +1982,8 @@ function planCard(p, today) {
   card.innerHTML = `<span class="pl-name"><span class="dot" style="background:${color}"></span>${escapeHtml(p.name)}</span>` +
     `<span class="pl-meta">${p.type} · ${escapeHtml(subjectName(p.subjectId))} · due ${fmtDayShort(p.deadline)} (${due})${p.weekends && p.auto ? ' · weekends on' : ''}</span>` +
     `<span class="meter"><span class="meter-fill" style="width:${Math.min(100, (studied / p.needMin) * 100)}%"></span></span>` +
-    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead</span>${status}` +
+    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead` +
+    (p.topics?.length ? ` · ${topicCount(p).done}/${p.topics.length} topics` : '') + `</span>${status}` +
     (behind ? `<span class="pl-stat warn">⏰ You’re behind by ${fmtMinutes(behind)}</span>` : '');
   return card;
 }
@@ -1985,7 +1998,36 @@ function planItem(p, today) {
   tools.innerHTML = `<button data-act="edit" data-id="${p.id}" title="Edit plan" aria-label="Edit ${name}">✎</button>` +
     `<button data-act="delete" data-id="${p.id}" title="Delete plan" aria-label="Delete ${name}">🗑</button>`;
   item.appendChild(tools);
+  if (p.topics?.length) item.appendChild(planTopicsBox(p));
   return item;
+}
+
+// The tick list under a plan card, folded until you open it.
+function planTopicsBox(p) {
+  const box = document.createElement('details');
+  box.className = 'pl-topics';
+  box.open = planner.openTopics.has(p.id);
+  const summary = document.createElement('summary');
+  summary.textContent = 'Topics';
+  box.appendChild(summary);
+  box.addEventListener('toggle', () => planner.openTopics[box.open ? 'add' : 'delete'](p.id));
+  for (const t of p.topics) {
+    const label = document.createElement('label');
+    label.className = 'check' + (t.done ? ' done' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!t.done;
+    cb.addEventListener('change', () => {
+      setTopicDone(p.id, t.id, cb.checked);
+      save();
+      renderPlanList();
+    });
+    const text = document.createElement('span');
+    text.textContent = t.text;
+    label.append(cb, text);
+    box.appendChild(label);
+  }
+  return box;
 }
 
 function renderPlanList() {
@@ -2379,8 +2421,50 @@ function openPlanForm(plan = null, focusId = 'planName') {
   syncPlanWeekends();
   syncPlanDeadlineHint();
   renderPlanFormChoices();
+  planFormTopics = (plan?.topics || []).map((t) => ({ ...t }));
+  $('planTopicNew').value = '';
+  renderPlanFormTopics();
   $('planDialog').showModal();
   $(focusId).focus();
+}
+
+function renderPlanFormTopics() {
+  const ul = $('planTopics');
+  ul.innerHTML = '';
+  for (const t of planFormTopics) {
+    const li = document.createElement('li');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!t.done;
+    cb.setAttribute('aria-label', `Done: ${t.text}`);
+    cb.addEventListener('change', () => { t.done = cb.checked; });
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 80;
+    input.value = t.text;
+    input.setAttribute('aria-label', 'Topic name');
+    input.addEventListener('input', () => { t.text = input.value; });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '✕';
+    del.title = 'Remove topic';
+    del.setAttribute('aria-label', `Remove ${t.text}`);
+    del.addEventListener('click', () => {
+      planFormTopics = planFormTopics.filter((x) => x !== t);
+      renderPlanFormTopics();
+    });
+    li.append(cb, input, del);
+    ul.appendChild(li);
+  }
+}
+
+// Moves what's typed in the "new topic" box into the list.
+function addFormTopic() {
+  const text = $('planTopicNew').value.trim();
+  if (!text) return;
+  planFormTopics.push({ id: newTopicId(), text, done: false });
+  $('planTopicNew').value = '';
+  renderPlanFormTopics();
 }
 
 // Takes out what a plan has planned after a new, earlier deadline, and the days pinned after it.
@@ -2415,6 +2499,9 @@ function savePlanForm(e) {
     pinSetByHand(plan, today); // turning balancing on keeps the days you already set
     plan.auto = true;
   } else { delete plan.auto; delete plan.pinned; } // the days stay as they are, now planned by hand
+  addFormTopic(); // a topic typed but not added yet
+  const topics = planFormTopics.map((t) => ({ ...t, text: t.text.trim() })).filter((t) => t.text);
+  if (topics.length) plan.topics = topics; else delete plan.topics;
   if (!cur) state.plans.push(plan);
   if (plan.auto) rebalancePlan(plan);
   save();
@@ -2542,6 +2629,12 @@ function initPlanner() {
     renderPlanFormChoices();
   });
   $('planCancel').addEventListener('click', () => $('planDialog').close());
+  $('planTopicAdd').addEventListener('click', addFormTopic);
+  $('planTopicNew').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // Enter here adds the topic; it doesn't save the plan
+    addFormTopic();
+  });
   $('planForm').addEventListener('submit', savePlanForm);
   closeOnBackdropClick($('planDialog'));
   // Days off that have passed are no use any more. A new day may have gone by since the app was last open:
@@ -2673,6 +2766,7 @@ const BACKUP_PARTS = {
   plans: maybe(listOf(shape({
     id: isId, name: isText, type: (v) => v === 'Exam' || v === 'Project', subjectId: isId,
     created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
+    topics: maybe(listOf(shape({ id: isId, text: isText, done: maybe((v) => typeof v === 'boolean') }))),
   }))),
   daysOff: maybe(listOf(isDay)),
   progressSince: maybe(isDay),
