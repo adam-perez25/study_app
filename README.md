@@ -67,7 +67,7 @@ The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/a
 - If the computer sleeps for more than a minute during a session, the timer is paused when you come back, so the time asleep isn't counted.
 - If you close the app during a session, it asks first: end the session (the time focused so far is saved) or keep studying. If the app quits without asking (crash, battery), the session reopens paused where it stopped, so time with the app closed is never counted.
 - Tasks and any running session are saved, so closing the app doesn't lose them. Unfinished tasks carry over to your next session. Everything is stored locally in the app's own storage; there is no account, server or configuration file.
-- **Export data** in ⚙ Settings saves everything to one JSON file, and **Import data** reads such a file back, for a new computer or after reinstalling Windows. Import checks that the file really is a Study Timer backup, shows what's in it and asks before replacing your data. It doesn't work while a session is running, and a session that was open when you exported is left out.
+- **Export data** in ⚙ Settings saves everything to one JSON file, and **Import data** reads such a file back, for a new computer or after reinstalling Windows. Import checks that the file really is a Study Timer backup, shows what's in it and asks before replacing your data. It doesn't work while a session is running, and a session that was open when you exported is left out. If you imported the wrong file, **Undo last import** brings back the data you had before.
 
 ### Planner
 
@@ -85,13 +85,13 @@ Each plan shows hours studied, needed and planned, and warns when the planned ho
 
 If you studied less than you had planned on earlier days, the plan says how far behind you are ("behind by 40 min"), both on its card in the planner and in Today's plan. Studying more than today's amount catches it up.
 
-A plan can have a list of topics, such as "Unit 3 - Waves". Add them in the plan form and tick them off there or under the plan's card, which shows how many are done ("3/8 topics"). When the session counts toward that plan, the start screen offers the unticked topics above the task list. Add one, and ticking the task also ticks the topic.
+A plan can have a list of topics, such as "Unit 3 - Waves". Add them in the plan form (pasting several lines adds one topic per line) and tick them off there or under the plan's card, which shows how many are done ("3/8 topics"). When the session counts toward that plan, the start screen offers the unticked topics above the task list. Add one, and ticking the task also ticks the topic.
 
 **Planner reminders** (⚙ Settings, off by default) send a Windows notification about plans due within 7 days or that you're behind on, when the app starts or at a time you choose. You get at most one a day, and Study Timer has to be open for it.
 
 Every plan card has its own **✎ Edit** and **🗑 Delete** buttons (Delete asks first). Edit opens the plan form filled in, where you can change the name, type, deadline, hours needed, balancing and weekends. The subject can't change once the plan has study time or while a session counts toward it, and the hours needed can't go below what you already studied. Moving the deadline earlier removes the time you planned after the new date (the form says how much first), and moving it later gives a balanced plan more days.
 
-A plan is finished once you studied all its hours or its deadline has passed. It then moves to a **Finished** section (collapsed, most recent deadline first, the 5 latest shown and **Show all** for the rest) with **Add more hours** or **Extend deadline** (both open Edit), and **Clear finished…** deletes them all after asking. Finished plans are left out of Today's plan and the automatic **Counts toward** pick (a done plan is still selectable there, tagged Done), and when a session finishes a plan the Session complete screen says so.
+A plan is finished once you studied all its hours or its deadline has passed. It then moves to a **Finished** section (collapsed, most recent deadline first, the 5 latest shown and **Show all** for the rest) with **Add more hours** or **Extend deadline** (both open Edit), and **Clear finished…** deletes them all after asking. Finished plans are left out of Today's plan and the automatic **Counts toward** pick (a done plan is still selectable there, tagged Done), and when a session finishes a plan the Session complete screen says so. A finished plan whose days you set by hand also compares the time you planned with the time you studied.
 
 Deleting a subject deletes its plans. **Reset stats** keeps your plans and planned hours but starts their progress again, and earlier days no longer count as behind.
 
@@ -113,5 +113,5 @@ Deleting a subject deletes its plans. **Reset stats** keeps your plans and plann
 ## Roadmap
 
 - Sync across devices: needs a server or a shared cloud folder. Export and import already move your data by hand.
-- Plan review: when a deadline passes, show a recap with planned versus studied time and whether the plan was done or missed.
+- Plan review for balanced plans: compare planned with studied time on them too. Their days move as you miss time, so the app would have to save what you planned at the start.
 - Ranking: a leaderboard to compare your study time with other people. It needs a login and a server, so it waits until sync exists.
