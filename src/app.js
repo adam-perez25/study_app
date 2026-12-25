@@ -2052,7 +2052,8 @@ const FINISHED_SHOWN = 5;
 
 // For a finished plan: what you had planned on its days up to today against what you studied.
 function planReview(p, today, studied) {
-  if (!planFinished(p, today)) return '';
+  // A balanced plan moves missed time to later days, so adding up its days would count it again and again.
+  if (p.auto || !planFinished(p, today)) return '';
   const since = state.progressSince || '';
   const planned = Object.entries(state.planned).filter(([k]) => k >= since && k <= today)
     .reduce((a, [, day]) => a + (day[p.id] || 0), 0);

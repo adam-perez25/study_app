@@ -30,3 +30,9 @@ describe('review of a finished plan', () => {
     expect(card({ p: plan({ deadline: day(5) }), planned: { '-2': 60 } })).not.toContain('You planned');
   });
 });
+
+describe('review of a finished balanced plan', () => {
+  it('is left out, since missed hours moved on and the days add up to more than was ever planned', () => {
+    expect(card({ p: plan({ auto: true, needMin: 300 }), planned: { '-3': 300, '-2': 300 } })).not.toContain('You planned');
+  });
+});
