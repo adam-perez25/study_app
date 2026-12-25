@@ -184,3 +184,17 @@ describe('starting again after an import', () => {
     expect(navigate(main, 'file:///C:/other.html')).toBe(true);
   });
 });
+
+describe('settings in a backup', () => {
+  it.each([
+    ['volume', { sound: { volume: 'loud' } }],
+    ['mute', { sound: { muted: 'no' } }],
+    ['daily goal', { dailyGoal: 'x' }],
+    ['focus length', { focusLen: null, hours: '<' }],
+    ['breaks', { noBreaks: 'yes' }],
+  ])('a broken %s is refused', (_name, extra) => {
+    const data = sample();
+    Object.assign(data.settings, extra);
+    expect(loadApp().run(`parseBackup(${JSON.stringify(wrap(data))})`).error).toBeTruthy();
+  });
+});

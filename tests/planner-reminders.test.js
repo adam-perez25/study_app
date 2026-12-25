@@ -108,3 +108,10 @@ describe('reminder setting', () => {
     expect(app.run(`parseBackup(${JSON.stringify(text)})`).error).toBeTruthy();
   });
 });
+
+describe('a reminder that could not be shown', () => {
+  it('is not counted as sent', () => {
+    const app = loadApp({ saved: saved({ reminder: atStart }) }); // this page can't notify
+    expect(app.state.reminderShown).toBeUndefined();
+  });
+});

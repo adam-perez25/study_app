@@ -925,10 +925,12 @@ function requestNotificationPermission() {
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 }
 
+// true if the notification went out.
 function notify(title, body) {
   if ('Notification' in window && Notification.permission === 'granted') {
-    try { new Notification(title, { body, silent: true }); } catch { /* not supported */ }
+    try { new Notification(title, { body, silent: true }); return true; } catch { /* not supported */ }
   }
+  return false;
 }
 
 function announce(block) {
@@ -2026,7 +2028,7 @@ function checkReminder() {
   if (mode === 'time' && `${pad(now.getHours())}:${pad(now.getMinutes())}` < time) return;
   const lines = reminderLines(today);
   if (!lines.length) return;
-  notify('Study Timer', lines.join('\n'));
+  if (!notify('Study Timer', lines.join('\n'))) return;
   state.reminderShown = today;
   save();
 }
@@ -2872,18 +2874,22 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isDay = (v) => isText(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const isId = (v) => isText(v) && /^[\w.-]{1,60}$/.test(v) && !(v in {}); // not "__proto__" and friends
 const maybe = (check) => (v) => v === undefined || v === null || check(v);
+const isBool = (v) => typeof v === 'boolean';
 const listOf = (check) => (v) => Array.isArray(v) && v.every(check);
 const mapOf = (keyCheck, check) => (v) => isObj(v) && Object.entries(v).every(([k, x]) => keyCheck(k) && check(x));
 const shape = (fields) => (v) => isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));
 
 const BACKUP_PARTS = {
   settings: shape({
-    theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId), sound: maybe(isObj),
+    hours: maybe(isNum), minutes: maybe(isNum), focusLen: maybe(isNum), shortLen: maybe(isNum), longLen: maybe(isNum),
+    longEvery: maybe(isNum), dailyGoal: maybe(isNum), noBreaks: maybe(isBool), autoStartFocus: maybe(isBool),
+    theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId),
+    sound: maybe(shape({ chime: maybe(isText), volume: maybe(isNum), muted: maybe(isBool) })),
     reminder: maybe(shape({ mode: (v) => ['off', 'start', 'time'].includes(v), time: (v) => isText(v) && /^\d{2}:\d{2}$/.test(v) })),
   }),
   reminderShown: maybe(isDay),
   tasks: listOf(shape({
-    id: (v) => isNum(v) || isId(v), text: isText, done: maybe((v) => typeof v === 'boolean'), planId: maybe(isId), topicId: maybe(isId),
+    id: (v) => isNum(v) || isId(v), text: isText, done: maybe(isBool), planId: maybe(isId), topicId: maybe(isId),
   })),
   history: maybe(mapOf(isDay, (v) => isNum(v) || mapOf(isId, isNum)(v))), // a plain number in old versions
   sessionCount: maybe(isNum),
@@ -2894,7 +2900,7 @@ const BACKUP_PARTS = {
   plans: maybe(listOf(shape({
     id: isId, name: isText, type: (v) => v === 'Exam' || v === 'Project', subjectId: isId,
     created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
-    topics: maybe(listOf(shape({ id: isId, text: isText, done: maybe((v) => typeof v === 'boolean') }))),
+    topics: maybe(listOf(shape({ id: isId, text: isText, done: maybe(isBool) }))),
   }))),
   daysOff: maybe(listOf(isDay)),
   progressSince: maybe(isDay),

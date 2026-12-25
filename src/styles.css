@@ -476,6 +476,7 @@ body.paused .time { opacity: .5; }
 .pl-topics { margin-top: 4px; font-size: .85rem; }
 .pl-topics summary { cursor: pointer; color: var(--muted); }
 .pl-topics label.check { margin-top: 4px; font-size: .85rem; word-break: break-word; }
+.pl-topics label.check input { flex: none; }
 .pl-topics label.check.done span { text-decoration: line-through; color: var(--muted); }
 .topic-edit { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; }
 .topic-edit li { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
