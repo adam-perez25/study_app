@@ -2050,6 +2050,15 @@ function removePlan(id) {
 // How many finished plans are listed before "Show all".
 const FINISHED_SHOWN = 5;
 
+// For a finished plan: what you had planned on its days up to today against what you studied.
+function planReview(p, today, studied) {
+  if (!planFinished(p, today)) return '';
+  const since = state.progressSince || '';
+  const planned = Object.entries(state.planned).filter(([k]) => k >= since && k <= today)
+    .reduce((a, [, day]) => a + (day[p.id] || 0), 0);
+  return planned ? `<span class="pl-num">You planned ${fmtShort(planned)} and studied ${fmtShort(studied)}</span>` : '';
+}
+
 // One plan as a card, with its progress and where it stands.
 function planCard(p, today) {
   const left = daysBetween(today, p.deadline), color = subjectColor(p.subjectId);
@@ -2072,7 +2081,8 @@ function planCard(p, today) {
     `<span class="meter"><span class="meter-fill" style="width:${Math.min(100, (studied / p.needMin) * 100)}%"></span></span>` +
     `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead` +
     (p.topics?.length ? ` · ${topicCount(p).done}/${p.topics.length} topics` : '') + `</span>${status}` +
-    (behind ? `<span class="pl-stat warn">⏰ You’re behind by ${fmtMinutes(behind)}</span>` : '');
+    (behind ? `<span class="pl-stat warn">⏰ You’re behind by ${fmtMinutes(behind)}</span>` : '') +
+    planReview(p, today, studied);
   return card;
 }
 
