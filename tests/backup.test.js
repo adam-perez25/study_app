@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import os from 'os';
+import { EventEmitter } from 'events';
 import path from 'path';
 import { loadApp, dayKeyOffset, STORAGE_KEY } from './helpers/loadApp.js';
 import { loadMain } from './helpers/loadMain.js';
@@ -161,5 +162,25 @@ describe('backup files on disk (main process)', () => {
     const main = loadMain({ dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) } });
     await main.ready();
     expect(await main.invoke('backup:open')).toBeNull();
+  });
+});
+
+describe('starting again after an import', () => {
+  const navigate = (main, to) => {
+    const contents = Object.assign(new EventEmitter(), {
+      getURL: () => 'file:///app/src/index.html', setWindowOpenHandler() {},
+    });
+    main.app.emit('web-contents-created', {}, contents);
+    let blocked = false;
+    contents.emit('will-navigate', { preventDefault: () => { blocked = true; } }, to);
+    return blocked;
+  };
+
+  it('the page may reload itself, and go nowhere else', async () => {
+    const main = loadMain();
+    await main.ready();
+    expect(navigate(main, 'file:///app/src/index.html')).toBe(false);
+    expect(navigate(main, 'https://example.com/')).toBe(true);
+    expect(navigate(main, 'file:///C:/other.html')).toBe(true);
   });
 });

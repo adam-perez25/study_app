@@ -221,9 +221,10 @@ ipcMain.on('mini:command', (_e, cmd) => {
   }
 });
 
-// The windows only show the app's own pages: no going elsewhere and no new windows.
+// The windows only show the app's own pages: no going elsewhere (reloading the page it's on is fine,
+// as after importing data) and no new windows.
 app.on('web-contents-created', (_e, contents) => {
-  contents.on('will-navigate', (e) => e.preventDefault());
+  contents.on('will-navigate', (e, url) => { if (url !== contents.getURL()) e.preventDefault(); });
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
 
