@@ -8,7 +8,7 @@ const STORAGE_KEY = 'study-timer-v1';
 const state = load() || {
   settings: { hours: 1, minutes: 0, focusLen: 25, shortLen: 5, longLen: 15, longEvery: 4 },
   tasks: [],     // { id, text, done }
-  session: null, // { blocks, index, endsAt, pausedRemaining, startedAt, focusedMs }
+  session: null, // { blocks, index, endsAt, pausedRemaining, startedAt, focusedMs, pausedAt?, stretches?, lastStudied? }
 };
 // Fields added after the first version; fill them in for saved data from older versions.
 state.history ??= {};        // { 'YYYY-MM-DD': { subjectId | 'none': focused milliseconds } }
@@ -404,12 +404,52 @@ function runSession() {
   tick();
 }
 
+// The timer stopped at time `at` (paused, or frozen because the app wasn't running). Notes what was
+// studied in this block up to then, so it is credited to that day even if the session goes on days later.
+function markPaused(at) {
+  const s = state.session;
+  s.pausedAt = at;
+  if (s.blocks[s.index].type !== 'focus') return;
+  const ms = elapsedInBlock() - (s.stretches || []).reduce((a, [, n]) => a + n, 0);
+  if (ms > 0) (s.stretches ??= []).push([at, ms]);
+}
+
 // Adds the time spent in the current block to the session's focus total, if it is a focus block.
+// It goes to the days it was studied on: the stretches before each pause, and the rest up to the moment
+// the clock stopped (the block's end, a pause, or now).
 function creditFocus(elapsedMs) {
   const s = state.session;
-  if (s.blocks[s.index].type !== 'focus' || elapsedMs <= 0) return;
+  if (s.blocks[s.index].type !== 'focus') return;
+  const stretches = s.stretches || [];
+  delete s.stretches;
+  if (elapsedMs <= 0) return;
   s.focusedMs = (s.focusedMs || 0) + elapsedMs;
-  const k = dayKey(new Date());
+  let left = elapsedMs;
+  for (const [end, ms] of stretches) {
+    creditUpTo(end, Math.min(ms, left));
+    left -= Math.min(ms, left);
+  }
+  // Sessions saved by older versions have no pausedAt, so a paused one counts as of now.
+  creditUpTo(s.pausedRemaining != null ? s.pausedAt ?? Date.now() : Math.min(s.endsAt, Date.now()), left);
+}
+
+// Credits `ms` of focus that ended at time `end`, splitting it at midnight.
+function creditUpTo(end, ms) {
+  if (ms <= 0) return;
+  const s = state.session;
+  s.lastStudied = Math.max(s.lastStudied || 0, end);
+  while (ms > 0) {
+    const d = new Date(end - 1); // ending at exactly midnight belongs to the day before
+    const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const part = Math.min(ms, end - midnight);
+    creditDay(dayKey(d), part);
+    ms -= part;
+    end = midnight;
+  }
+}
+
+function creditDay(k, elapsedMs) {
+  const s = state.session;
   const day = (state.history[k] ??= {});
   const sid = s.subjectId || 'none';
   day[sid] = (day[sid] || 0) + elapsedMs;
@@ -542,6 +582,7 @@ function togglePause() {
     s.waiting = false;
   } else {
     s.pausedRemaining = s.endsAt - Date.now();
+    markPaused(Date.now());
   }
   save();
   tick();
@@ -586,7 +627,7 @@ function finishSession(early = false) {
     (state.tasks.length ? ` and ${done} of ${state.tasks.length} task${state.tasks.length === 1 ? '' : 's'}.` : '.');
   if (s.focusedMs > 0) {
     state.sessionCount++;
-    state.sessionLog.push(dayKey(new Date()));
+    state.sessionLog.push(dayKey(new Date((s.lastStudied ?? Date.now()) - 1))); // the day you last studied in it
     recordSession(s);
   }
   // Each finished task counts once, even if it is unticked and ticked again before "New session".
@@ -2506,7 +2547,11 @@ function initSettings() {
     state.sessionLog = [];
     state.achievements = {};
     state.records = { tasksDone: 0, earlyStarts: 0, lateStarts: 0, longestSessionMs: 0 };
-    if (state.session) state.session.focusedMs = 0; // a running session starts counting from now
+    if (state.session) { // a running session starts counting from now
+      state.session.focusedMs = 0;
+      delete state.session.stretches;
+      delete state.session.lastStudied;
+    }
     save();
   });
   $('goalInput').addEventListener('change', () => {
@@ -2547,6 +2592,7 @@ function freezeStaleSession() {
     s.endsAt += s.blocks[s.index].min * 60000;
   }
   s.pausedRemaining = Math.max(0, s.endsAt - s.lastSeen);
+  markPaused(s.lastSeen);
   save();
 }
 
