@@ -226,13 +226,21 @@ if (path.basename(app.getPath('userData')) === app.getName()) {
   app.setPath('userData', path.join(app.getPath('appData'), 'study-timer'));
 }
 
-app.whenReady().then(() => {
-  blockElectronShortcut();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// Only one copy at a time: a second one can't read the saved data while the first holds it,
+// so it would look empty and whatever you did in it would be lost. Starting the app again
+// shows the window that is already open. (Asked after userData is set: the lock lives there.)
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMain);
+  app.whenReady().then(() => {
+    blockElectronShortcut();
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
   });
-});
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
