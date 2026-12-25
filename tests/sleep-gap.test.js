@@ -45,6 +45,15 @@ describe('sleep in the middle of a session', () => {
     expect(app.state.session.endsAt - app.now()).toBeLessThanOrEqual(10 * MIN + 5000);
   });
 
+  it('skipping before the timer has ticked after waking starts the next block in full', () => {
+    start().advance(10 * MIN);
+    app.setNow(app.now() + 60 * MIN);
+    app.run('skipBlock()');
+    expect(app.state.session.index).toBe(1);
+    expect(app.state.session.pausedRemaining).toBeNull();
+    expect(app.state.session.endsAt - app.now()).toBe(5 * MIN);
+  });
+
   it('a short hiccup keeps counting', () => {
     start().advance(10 * MIN);
     app.sleep(50 * 1000);

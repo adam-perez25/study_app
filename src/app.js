@@ -562,6 +562,7 @@ function skipBlock() {
   if (s.pausedRemaining != null && !s.waiting) s.pausedRemaining = ms;
   else { s.pausedRemaining = null; s.endsAt = Date.now() + ms; }
   s.waiting = false;
+  s.lastSeen = Date.now(); // as in togglePause: the new block must not be frozen for a gap before it
   save();
   announce(s.blocks[s.index]);
   tick();
