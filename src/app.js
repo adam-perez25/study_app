@@ -5,6 +5,10 @@ const STORAGE_KEY = 'study-timer-v1';
 
 // ---------- Persistent state ----------
 
+// Set when the saved data couldn't be read: { copy } is the storage key it was put aside under,
+// or null if that failed, and then nothing is saved over it.
+let unreadable = null;
+
 const state = load() || {
   settings: { hours: 1, minutes: 0, focusLen: 25, shortLen: 5, longLen: 15, longEvery: 4 },
   tasks: [],     // { id, text, done }
@@ -40,9 +44,25 @@ for (const [k, v] of Object.entries(state.history)) {
 }
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    const data = JSON.parse(raw);
+    if (typeof data === 'object' && !Array.isArray(data)) return data; // null on a first start
+  } catch { /* unreadable: handled below */ }
+  if (raw) keepCopy(raw);
+  return null;
+}
+// Puts data that can't be read aside, before the app's next save replaces it.
+function keepCopy(raw) {
+  const copy = `${STORAGE_KEY}-corrupt-${Date.now()}`;
+  try {
+    localStorage.setItem(copy, raw);
+    unreadable = { copy };
+  } catch { unreadable = { copy: null }; }
 }
 function save() {
+  if (unreadable && !unreadable.copy) return;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* storage unavailable */ }
 }
 
@@ -2521,6 +2541,13 @@ function initSettings() {
 // ---------- Boot ----------
 
 applyTheme(state.settings.theme);
+if (unreadable) {
+  $('dataNoticeText').textContent = 'Your saved data couldn’t be read. ' + (unreadable.copy
+    ? `The app has started empty, and a copy of the old data was kept in its storage as “${unreadable.copy}”.`
+    : 'A copy couldn’t be made either, so the old data has been left as it is and nothing you do now will be saved.');
+  $('dataNotice').hidden = false;
+  $('dataNoticeOk').addEventListener('click', () => { $('dataNotice').hidden = true; });
+}
 bindTaskForm('taskForm', 'taskInput');
 bindTaskForm('taskFormLive', 'taskInputLive');
 initSetup();

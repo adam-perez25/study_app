@@ -9,6 +9,12 @@
 </head>
 <body>
   <main class="app">
+    <!-- Only shown when the saved data couldn't be read -->
+    <div class="card" id="dataNotice" role="alert" hidden>
+      <p id="dataNoticeText"></p>
+      <button id="dataNoticeOk">OK</button>
+    </div>
+
     <!-- Setup screen -->
     <section id="setup" class="screen">
       <header class="top">

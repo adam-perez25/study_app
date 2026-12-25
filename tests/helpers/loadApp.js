@@ -15,7 +15,8 @@ const DEFAULT_NOW = new Date(2026, 9, 28, 12, 0, 0).getTime();
 
 // saved: data to put in storage before the app starts; rawSaved: the same, as a raw string.
 // desktop: a stand-in for the Electron bridge (window.desktop); without it the app runs as in a plain browser.
-function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = null } = {}) {
+// fullStorage: writing anything new to storage fails from the start, as when the disk is full.
+function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = null, fullStorage = false } = {}) {
   const dom = new JSDOM(html, { url: 'http://localhost/', runScripts: 'outside-only' });
   const { window } = dom;
 
@@ -45,6 +46,7 @@ function loadApp({ saved = null, rawSaved = null, now = DEFAULT_NOW, desktop = n
   if (desktop) window.desktop = desktop;
   if (saved) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   if (rawSaved != null) window.localStorage.setItem(STORAGE_KEY, rawSaved);
+  if (fullStorage) window.Storage.prototype.setItem = () => { throw new window.Error('QuotaExceededError'); };
   // Run as a real script (not eval), so top-level consts like `state` stay reachable afterwards.
   vm.runInContext(appJs, dom.getInternalVMContext(), { filename: 'app.js' });
 
