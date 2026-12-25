@@ -2556,6 +2556,18 @@ function addFormTopic() {
   renderPlanFormTopics();
 }
 
+// A pasted list (a syllabus, say) becomes one topic per line, without its bullets or numbering.
+function pasteTopics(e) {
+  const text = e.clipboardData?.getData('text') || '';
+  if (!text.trim().includes('\n')) return; // a single line pastes into the box as usual
+  e.preventDefault();
+  for (const line of text.split('\n')) {
+    const name = line.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '').slice(0, 80).trim();
+    if (name) planFormTopics.push({ id: newTopicId(), text: name, done: false });
+  }
+  renderPlanFormTopics();
+}
+
 // Takes out what a plan has planned after a new, earlier deadline, and the days pinned after it.
 function dropPlanAfter(plan, deadline) {
   for (const [k, day] of Object.entries(state.planned)) {
@@ -2726,6 +2738,7 @@ function initPlanner() {
   });
   $('planCancel').addEventListener('click', () => $('planDialog').close());
   $('planTopicAdd').addEventListener('click', addFormTopic);
+  $('planTopicNew').addEventListener('paste', pasteTopics);
   $('planTopicNew').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault(); // Enter here adds the topic; it doesn't save the plan
