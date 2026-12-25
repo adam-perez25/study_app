@@ -38,6 +38,7 @@ state.daysOff ??= []; // ['YYYY-MM-DD']: days balanced plans skip (you can still
 state.planned ??= {}; // { 'YYYY-MM-DD': { planId: minutes planned that day } }
 state.planHistory ??= {}; // { 'YYYY-MM-DD': { planId: focused ms } }: the sessions you did for each plan
 state.settings.planId ??= null; // plan the next session counts toward: a plan id, 'none', or null to pick one automatically
+state.settings.reminder ??= { mode: 'off', time: '18:00' }; // planner reminder: 'off', 'start' or 'time'
 // Days saved before subjects existed were plain totals; keep them as "no subject".
 for (const [k, v] of Object.entries(state.history)) {
   if (typeof v === 'number') state.history[k] = { none: v };
@@ -350,6 +351,7 @@ function renderTaskList(ul, { readonly = false } = {}) {
     cb.checked = task.done;
     cb.addEventListener('change', () => {
       task.done = cb.checked;
+      if (task.topicId) setTopicDone(task.planId, task.topicId, cb.checked);
       save();
       renderTasks();
     });
@@ -378,6 +380,7 @@ function renderTasks() {
   renderTaskList($('taskListSetup'));
   renderTaskList($('taskListLive'));
   renderTaskList($('taskListDone'), { readonly: true });
+  renderTopicOffer(); // a topic already in the list isn't offered again
 }
 
 // ---------- Running session ----------
@@ -922,10 +925,12 @@ function requestNotificationPermission() {
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
 }
 
+// true if the notification went out.
 function notify(title, body) {
   if ('Notification' in window && Notification.permission === 'granted') {
-    try { new Notification(title, { body, silent: true }); } catch { /* not supported */ }
+    try { new Notification(title, { body, silent: true }); return true; } catch { /* not supported */ }
   }
+  return false;
 }
 
 function announce(block) {
@@ -1710,7 +1715,8 @@ function initStats() {
 // Plans for exams and projects. A subject can have several (an exam and a project, say). Each session counts
 // toward the plan picked under "Counts toward" on the start screen, or toward none, and a plan's progress is
 // only the sessions done for it (state.planHistory), so no study time ever counts twice.
-const planner = { month: null, selected: null, focus: null, finishedOpen: false, finishedAll: false, resetNote: false }; // what the Planner screen shows; not saved
+const planner = { month: null, selected: null, focus: null, finishedOpen: false, finishedAll: false, resetNote: false, openTopics: new Set() }; // what the Planner screen shows; not saved
+let planFormTopics = []; // the popup's copy of the plan's topics, saved only with the plan
 let planFormType = 'Exam', planFormSubject = null, planEditing = null; // planEditing: id of the plan in the popup, or null for a new one
 
 function todayKey() { return dayKey(new Date()); }
@@ -1918,6 +1924,115 @@ function resetDay(k) {
   rebalanceAll();
 }
 
+// Where a running plan stands: the days left, and how many minutes behind you are: what was planned on past
+// days and not studied. Studying more than planned today catches up too. Days from before the last
+// "Reset stats" don't count, since what you studied then is gone.
+function planNudge(plan, today = todayKey(), planned = state.planned, planHistory = state.planHistory, since = state.progressSince || '') {
+  const daysLeft = daysBetween(today, plan.deadline);
+  if (planFinished(plan, today, planHistory)) return { daysLeft, behind: 0 };
+  const past = (k) => k >= since && k < today;
+  const owed = Object.keys(planned).filter(past).reduce((a, k) => a + (planned[k][plan.id] || 0), 0);
+  const studied = Object.keys(planHistory).filter(past).reduce((a, k) => a + planStudiedOn(plan, k, planHistory), 0);
+  const extraToday = Math.max(0, planStudiedOn(plan, today, planHistory) - (planned[today]?.[plan.id] || 0));
+  return { daysLeft, behind: Math.max(0, Math.round(owed - studied - extraToday)) };
+}
+
+function fmtDaysLeft(n) { return n === 0 ? 'due today' : `${n} day${n === 1 ? '' : 's'} left`; }
+
+// The topics of a plan: an optional checklist of chapters or parts, [{ id, text, done }].
+function topicCount(plan) {
+  const list = plan.topics || [];
+  return { done: list.filter((t) => t.done).length, total: list.length };
+}
+function newTopicId() { return `t${Date.now()}${Math.random().toString(36).slice(2, 7)}`; }
+function setTopicDone(planId, topicId, done) {
+  const topic = planById(planId)?.topics?.find((t) => t.id === topicId);
+  if (!topic) return;
+  topic.done = done;
+  syncTopicTasks(planById(planId));
+}
+// A task made from a topic ({ planId, topicId }) is the same piece of work: it follows the topic's name and tick.
+function syncTopicTasks(plan) {
+  for (const task of state.tasks) {
+    const topic = task.planId === plan.id && plan.topics?.find((t) => t.id === task.topicId);
+    if (topic) { task.text = topic.text; task.done = !!topic.done; }
+  }
+}
+
+// The unticked topics of the plan the next session counts toward that aren't tasks yet.
+function topicsToOffer() {
+  const plan = planById(currentPlanId());
+  const taken = new Set(state.tasks.filter((t) => t.planId === plan?.id).map((t) => t.topicId));
+  return { plan, topics: (plan?.topics || []).filter((t) => !t.done && !taken.has(t.id)) };
+}
+
+function addTopicTasks(ids) {
+  const { plan, topics } = topicsToOffer();
+  for (const t of topics.filter((x) => ids.includes(x.id))) {
+    state.tasks.push({ id: Date.now() + Math.random(), text: t.text, done: false, planId: plan.id, topicId: t.id });
+  }
+  save();
+  renderTasks();
+}
+
+function renderTopicOffer() {
+  const { topics } = topicsToOffer(), el = $('topicOffer');
+  el.hidden = !topics.length;
+  el.innerHTML = '';
+  if (!topics.length) return;
+  const label = document.createElement('span');
+  label.className = 'field-label';
+  label.textContent = 'Topics left in this plan';
+  el.appendChild(label);
+  for (const t of topics) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.topic = t.id;
+    b.textContent = `+ ${t.text}`;
+    el.appendChild(b);
+  }
+  if (topics.length > 1) {
+    const all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'chip add';
+    all.dataset.all = '';
+    all.textContent = 'Add all';
+    el.appendChild(all);
+  }
+}
+
+// ---- Planner reminders ----
+// A notification about the plans that need attention, when the app starts or at a time you choose, at most
+// once a day. The app has to be open: it doesn't run in the background.
+const REMINDER_DAYS = 7;  // plans due this soon are mentioned even when you're on track
+const REMINDER_LINES = 3; // Windows cuts longer notifications off
+
+function reminderLines(today = todayKey()) {
+  const due = state.plans.filter((p) => !planFinished(p, today))
+    .map((p) => ({ p, ...planNudge(p, today) }))
+    .filter((x) => x.daysLeft <= REMINDER_DAYS || x.behind > 0)
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  const lines = due.slice(0, REMINDER_LINES).map(({ p, daysLeft, behind }) => {
+    const when = daysLeft === 0 ? 'is due today' : daysLeft === 1 ? 'is due tomorrow' : `in ${daysLeft} days`;
+    return `${p.name} ${when}${behind ? `, you’re ${fmtMinutes(behind)} behind` : ''}`;
+  });
+  if (due.length > lines.length) lines.push(`and ${due.length - lines.length} more`);
+  return lines;
+}
+
+function checkReminder() {
+  const { mode, time } = state.settings.reminder, today = todayKey();
+  if (mode === 'off' || state.reminderShown === today) return;
+  const now = new Date();
+  if (mode === 'time' && `${pad(now.getHours())}:${pad(now.getMinutes())}` < time) return;
+  const lines = reminderLines(today);
+  if (!lines.length) return;
+  if (!notify('Study Timer', lines.join('\n'))) return;
+  state.reminderShown = today;
+  save();
+}
+
 // Removes a plan, every hour planned for it and its own progress. The study time itself stays in your stats.
 function removePlan(id) {
   state.plans = state.plans.filter((p) => p.id !== id);
@@ -1938,7 +2053,8 @@ const FINISHED_SHOWN = 5;
 // One plan as a card, with its progress and where it stands.
 function planCard(p, today) {
   const left = daysBetween(today, p.deadline), color = subjectColor(p.subjectId);
-  const due = left < 0 ? 'deadline passed' : left === 0 ? 'due today' : `${left} day${left === 1 ? '' : 's'} left`;
+  const due = left < 0 ? 'deadline passed' : fmtDaysLeft(left);
+  const { behind } = planNudge(p, today);
   const card = document.createElement('button');
   card.className = 'pl-card' + (planner.focus === p.id ? ' on' : '');
   card.dataset.plan = p.id;
@@ -1954,7 +2070,9 @@ function planCard(p, today) {
   card.innerHTML = `<span class="pl-name"><span class="dot" style="background:${color}"></span>${escapeHtml(p.name)}</span>` +
     `<span class="pl-meta">${p.type} · ${escapeHtml(subjectName(p.subjectId))} · due ${fmtDayShort(p.deadline)} (${due})${p.weekends && p.auto ? ' · weekends on' : ''}</span>` +
     `<span class="meter"><span class="meter-fill" style="width:${Math.min(100, (studied / p.needMin) * 100)}%"></span></span>` +
-    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead</span>${status}`;
+    `<span class="pl-num">${fmtShort(studied)} studied of ${fmtShort(p.needMin)} · ${fmtShort(planned)} planned ahead` +
+    (p.topics?.length ? ` · ${topicCount(p).done}/${p.topics.length} topics` : '') + `</span>${status}` +
+    (behind ? `<span class="pl-stat warn">⏰ You’re behind by ${fmtMinutes(behind)}</span>` : '');
   return card;
 }
 
@@ -1968,7 +2086,36 @@ function planItem(p, today) {
   tools.innerHTML = `<button data-act="edit" data-id="${p.id}" title="Edit plan" aria-label="Edit ${name}">✎</button>` +
     `<button data-act="delete" data-id="${p.id}" title="Delete plan" aria-label="Delete ${name}">🗑</button>`;
   item.appendChild(tools);
+  if (p.topics?.length) item.appendChild(planTopicsBox(p));
   return item;
+}
+
+// The tick list under a plan card, folded until you open it.
+function planTopicsBox(p) {
+  const box = document.createElement('details');
+  box.className = 'pl-topics';
+  box.open = planner.openTopics.has(p.id);
+  const summary = document.createElement('summary');
+  summary.textContent = 'Topics';
+  box.appendChild(summary);
+  box.addEventListener('toggle', () => planner.openTopics[box.open ? 'add' : 'delete'](p.id));
+  for (const t of p.topics) {
+    const label = document.createElement('label');
+    label.className = 'check' + (t.done ? ' done' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!t.done;
+    cb.addEventListener('change', () => {
+      setTopicDone(p.id, t.id, cb.checked);
+      save();
+      renderPlanList();
+    });
+    const text = document.createElement('span');
+    text.textContent = t.text;
+    label.append(cb, text);
+    box.appendChild(label);
+  }
+  return box;
 }
 
 function renderPlanList() {
@@ -2241,6 +2388,11 @@ function renderTodayPlan() {
     row.setAttribute('aria-pressed', picked);
     row.innerHTML = `<span class="dot" style="background:${color}"></span><span class="tp-name">${escapeHtml(plan.name)}</span>` +
       `<span class="tp-time">${fmtMinutes(left)}</span><span class="tp-done">${done >= 1 ? `${fmtShort(done)} done` : 'not started'}</span>`;
+    const { behind, daysLeft } = planNudge(plan, today);
+    const nudge = document.createElement('span');
+    nudge.className = 'tp-nudge' + (behind ? ' behind' : '');
+    nudge.textContent = `${behind ? `behind by ${fmtMinutes(behind)} · ` : ''}${fmtDaysLeft(daysLeft)}`;
+    row.appendChild(nudge);
     el.appendChild(row);
   }
 }
@@ -2264,6 +2416,7 @@ function pickTodayPlan(id) {
 function renderPlanPick() {
   const plans = activePlans(currentSubjectId());
   $('planPick').hidden = !plans.length;
+  renderTopicOffer();
   const el = $('planOptions');
   el.innerHTML = '';
   if (!plans.length) return;
@@ -2357,8 +2510,50 @@ function openPlanForm(plan = null, focusId = 'planName') {
   syncPlanWeekends();
   syncPlanDeadlineHint();
   renderPlanFormChoices();
+  planFormTopics = (plan?.topics || []).map((t) => ({ ...t }));
+  $('planTopicNew').value = '';
+  renderPlanFormTopics();
   $('planDialog').showModal();
   $(focusId).focus();
+}
+
+function renderPlanFormTopics() {
+  const ul = $('planTopics');
+  ul.innerHTML = '';
+  for (const t of planFormTopics) {
+    const li = document.createElement('li');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!t.done;
+    cb.setAttribute('aria-label', `Done: ${t.text}`);
+    cb.addEventListener('change', () => { t.done = cb.checked; });
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 80;
+    input.value = t.text;
+    input.setAttribute('aria-label', 'Topic name');
+    input.addEventListener('input', () => { t.text = input.value; });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '✕';
+    del.title = 'Remove topic';
+    del.setAttribute('aria-label', `Remove ${t.text}`);
+    del.addEventListener('click', () => {
+      planFormTopics = planFormTopics.filter((x) => x !== t);
+      renderPlanFormTopics();
+    });
+    li.append(cb, input, del);
+    ul.appendChild(li);
+  }
+}
+
+// Moves what's typed in the "new topic" box into the list.
+function addFormTopic() {
+  const text = $('planTopicNew').value.trim();
+  if (!text) return;
+  planFormTopics.push({ id: newTopicId(), text, done: false });
+  $('planTopicNew').value = '';
+  renderPlanFormTopics();
 }
 
 // Takes out what a plan has planned after a new, earlier deadline, and the days pinned after it.
@@ -2393,6 +2588,10 @@ function savePlanForm(e) {
     pinSetByHand(plan, today); // turning balancing on keeps the days you already set
     plan.auto = true;
   } else { delete plan.auto; delete plan.pinned; } // the days stay as they are, now planned by hand
+  addFormTopic(); // a topic typed but not added yet
+  const topics = planFormTopics.map((t) => ({ ...t, text: t.text.trim() })).filter((t) => t.text);
+  if (topics.length) plan.topics = topics; else delete plan.topics;
+  syncTopicTasks(plan);
   if (!cur) state.plans.push(plan);
   if (plan.auto) rebalancePlan(plan);
   save();
@@ -2401,10 +2600,16 @@ function savePlanForm(e) {
   renderPlanner();
   renderTodayPlan();
   renderPlanPick();
+  renderTasks();
 }
 
 function initPlanner() {
   $('planBtn').addEventListener('click', () => show('planner'));
+  $('topicOffer').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    addTopicTasks(b.dataset.topic ? [b.dataset.topic] : topicsToOffer().topics.map((t) => t.id));
+  });
   $('planOptions').addEventListener('change', (e) => {
     if (e.target.name !== 'planPick') return;
     state.settings.planId = e.target.value; // a plan id, or 'none'
@@ -2520,6 +2725,12 @@ function initPlanner() {
     renderPlanFormChoices();
   });
   $('planCancel').addEventListener('click', () => $('planDialog').close());
+  $('planTopicAdd').addEventListener('click', addFormTopic);
+  $('planTopicNew').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // Enter here adds the topic; it doesn't save the plan
+    addFormTopic();
+  });
   $('planForm').addEventListener('submit', savePlanForm);
   closeOnBackdropClick($('planDialog'));
   // Days off that have passed are no use any more. A new day may have gone by since the app was last open:
@@ -2552,6 +2763,34 @@ function renderSettings() {
   renderSubjectEdit();
   $('autoStartFocusSettings').checked = state.settings.autoStartFocus;
   $('goalInput').value = state.settings.dailyGoal;
+  renderReminder();
+}
+
+function renderReminder() {
+  const { mode, time } = state.settings.reminder;
+  $('reminderMode').value = mode;
+  $('reminderTime').value = time;
+  $('reminderTimeRow').hidden = mode !== 'time';
+}
+
+function initReminder() {
+  $('reminderMode').addEventListener('change', () => {
+    state.settings.reminder.mode = $('reminderMode').value;
+    save();
+    renderReminder();
+    if (state.settings.reminder.mode !== 'off') requestNotificationPermission();
+    if (state.settings.reminder.mode === 'time') checkReminder();
+  });
+  $('reminderTime').addEventListener('change', () => {
+    if ($('reminderTime').value) state.settings.reminder.time = $('reminderTime').value;
+    save();
+    renderReminder();
+    if (state.settings.reminder.mode === 'time') checkReminder();
+  });
+  renderReminder();
+  checkReminder(); // at start, or a chosen time already gone by
+  // A chosen time can arrive while the app is open. ('start' only means when it starts.)
+  setInterval(() => { if (state.settings.reminder.mode === 'time') checkReminder(); }, 30000);
 }
 
 function initSettings() {
@@ -2597,6 +2836,7 @@ function initSettings() {
     if (!reset) return;
     state.history = {};
     state.planHistory = {}; // plans and planned hours stay; the time studied for them starts again
+    state.progressSince = todayKey(); // so the past planned days don't all count as missed
     state.sessionCount = 0;
     state.sessionLog = [];
     state.achievements = {};
@@ -2614,6 +2854,126 @@ function initSettings() {
     $('goalInput').value = state.settings.dailyGoal;
     save();
     if (!state.session) checkAchievements(); // a lower goal can complete "Goal getter" right away
+  });
+}
+
+// ---------- Export and import ----------
+
+const BACKUP_VERSION = 1;
+
+// The whole saved data as the text of a backup file.
+function makeBackup() {
+  return JSON.stringify({ app: 'study-timer', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
+}
+
+// What each part of a backup has to look like. The app puts ids, colours and types into its HTML and keys its
+// data by them, so a file that was edited or isn't ours must not get through.
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string';
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isDay = (v) => isText(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isId = (v) => isText(v) && /^[\w.-]{1,60}$/.test(v) && !(v in {}); // not "__proto__" and friends
+const maybe = (check) => (v) => v === undefined || v === null || check(v);
+const isBool = (v) => typeof v === 'boolean';
+const listOf = (check) => (v) => Array.isArray(v) && v.every(check);
+const mapOf = (keyCheck, check) => (v) => isObj(v) && Object.entries(v).every(([k, x]) => keyCheck(k) && check(x));
+const shape = (fields) => (v) => isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));
+
+const BACKUP_PARTS = {
+  settings: shape({
+    hours: maybe(isNum), minutes: maybe(isNum), focusLen: maybe(isNum), shortLen: maybe(isNum), longLen: maybe(isNum),
+    longEvery: maybe(isNum), dailyGoal: maybe(isNum), noBreaks: maybe(isBool), autoStartFocus: maybe(isBool),
+    theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId),
+    sound: maybe(shape({ chime: maybe(isText), volume: maybe(isNum), muted: maybe(isBool) })),
+    reminder: maybe(shape({ mode: (v) => ['off', 'start', 'time'].includes(v), time: (v) => isText(v) && /^\d{2}:\d{2}$/.test(v) })),
+  }),
+  reminderShown: maybe(isDay),
+  tasks: listOf(shape({
+    id: (v) => isNum(v) || isId(v), text: isText, done: maybe(isBool), planId: maybe(isId), topicId: maybe(isId),
+  })),
+  history: maybe(mapOf(isDay, (v) => isNum(v) || mapOf(isId, isNum)(v))), // a plain number in old versions
+  sessionCount: maybe(isNum),
+  sessionLog: maybe(listOf(isDay)),
+  subjects: maybe(listOf(shape({ id: isId, name: isText, color: (v) => Number.isInteger(v) && v >= 0 && v < SUBJECT_COLORS }))),
+  achievements: maybe(mapOf(isId, isText)),
+  records: maybe(mapOf(isId, isNum)),
+  plans: maybe(listOf(shape({
+    id: isId, name: isText, type: (v) => v === 'Exam' || v === 'Project', subjectId: isId,
+    created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
+    topics: maybe(listOf(shape({ id: isId, text: isText, done: maybe(isBool) }))),
+  }))),
+  daysOff: maybe(listOf(isDay)),
+  progressSince: maybe(isDay),
+  planned: maybe(mapOf(isDay, mapOf(isId, isNum))),
+  planHistory: maybe(mapOf(isDay, mapOf(isId, isNum))),
+};
+
+// Reads a backup file: { data } ready to be saved, or { error } saying why it can't be used.
+function parseBackup(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { file = null; }
+  if (!isObj(file) || file.app !== 'study-timer' || !isObj(file.data)) return { error: 'That file isn’t a Study Timer backup.' };
+  if (file.version !== BACKUP_VERSION) return { error: 'That backup was made by a newer version of Study Timer. Update the app first.' };
+  const bad = Object.keys(BACKUP_PARTS).filter((part) => !BACKUP_PARTS[part](file.data[part]));
+  if (bad.length) return { error: `That backup is damaged (${bad.join(', ')}), so nothing was changed.` };
+  return { data: { ...file.data, session: null } }; // a session from another time can't be picked up again
+}
+
+function dataStatus(text) { $('dataStatus').textContent = text; }
+function reloadApp() { location.reload(); } // starts again from the saved data, running the usual upgrades
+
+async function exportData() {
+  const name = `study-timer-backup-${todayKey()}.json`;
+  if (window.desktop) {
+    try {
+      if (await window.desktop.saveBackup(makeBackup(), name)) dataStatus('Data exported.');
+    } catch { dataStatus('Couldn’t save the file.'); }
+  } else {
+    const a = document.createElement('a');
+    a.href = `data:application/json;charset=utf-8,${encodeURIComponent(makeBackup())}`;
+    a.download = name;
+    a.click();
+  }
+}
+
+// Replaces everything with the backup's data, after asking. The data replaced stays in storage, just in case.
+async function restoreBackup(text) {
+  const { data, error } = parseBackup(text);
+  if (error) return dataStatus(error);
+  const count = (list, word) => `${(list || []).length} ${word}${(list || []).length === 1 ? '' : 's'}`;
+  const ok = await askConfirm({
+    title: 'Replace your data with this backup?',
+    text: `The backup has ${count(data.subjects?.filter((s) => !s.deleted), 'subject')}, ${count(data.plans, 'plan')} and ` +
+      `${count(data.sessionLog, 'completed session')}. Everything in the app now is replaced by it.`,
+    yes: 'Replace my data',
+    no: 'Cancel',
+  });
+  if (!ok) return;
+  if (state.session) return dataStatus('Finish your session first.');
+  try {
+    const current = localStorage.getItem(STORAGE_KEY);
+    if (current) localStorage.setItem(`${STORAGE_KEY}-before-import`, current);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch { return dataStatus('Couldn’t save the imported data, so nothing was changed.'); }
+  reloadApp();
+}
+
+function initData() {
+  $('exportDataBtn').addEventListener('click', exportData);
+  $('importDataBtn').addEventListener('click', async () => {
+    dataStatus('');
+    if (state.session) return dataStatus('Finish your session before importing.');
+    if (!window.desktop) return $('importFile').click();
+    try {
+      const file = await window.desktop.openBackup();
+      if (file?.error) dataStatus(file.error);
+      else if (file) restoreBackup(file.text);
+    } catch { dataStatus('Couldn’t open the file.'); }
+  });
+  $('importFile').addEventListener('change', async () => {
+    const [file] = $('importFile').files;
+    $('importFile').value = ''; // so choosing the same file again counts
+    if (file) restoreBackup(await file.text());
   });
 }
 
@@ -2654,6 +3014,8 @@ initStats();
 initPlanner();
 initShare();
 initSettings();
+initData();
+initReminder();
 initSound();
 renderTasks();
 renderTodayCard();

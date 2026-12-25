@@ -103,6 +103,8 @@
 
       <div class="card">
         <h2>What do you want to get done?</h2>
+        <!-- The unticked topics of the plan picked under "Counts toward" -->
+        <div class="topic-offer" id="topicOffer" hidden></div>
         <form id="taskForm" class="task-form">
           <input id="taskInput" type="text" placeholder="e.g. Read chapter 3" autocomplete="off">
           <button type="submit">Add</button>
@@ -357,7 +359,27 @@
       </div>
 
       <div class="card">
+        <h2>Planner reminders</h2>
+        <label>Remind me
+          <select id="reminderMode">
+            <option value="off">Never</option>
+            <option value="start">When the app starts</option>
+            <option value="time">At a time I choose</option>
+          </select>
+        </label>
+        <div class="row" id="reminderTimeRow"><label>Time <input id="reminderTime" type="time"></label></div>
+        <p class="summary">A Windows notification about plans due within a week or that you’re behind on, at most once a day. Study Timer has to be open.</p>
+      </div>
+
+      <div class="card">
         <h2>Data</h2>
+        <div class="data-buttons">
+          <button id="exportDataBtn">Export data</button>
+          <button id="importDataBtn">Import data</button>
+        </div>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+        <p class="summary" id="dataStatus" role="status"></p>
+        <p class="summary">Export saves everything in the app to one file. Import replaces what’s here with such a file, for example on a new computer.</p>
         <button id="resetStatsBtn" class="danger">Reset stats</button>
         <p class="summary">Deletes your study history, streak, level, session count and achievements. Tasks, subjects and settings stay.</p>
       </div>
@@ -399,6 +421,14 @@
         <label class="check"><input id="planWeekends" type="checkbox"> Include weekends (Saturdays and Sundays)</label>
         <p class="summary" id="planWeekendsHint" hidden>Weekends are only used when the hours are balanced automatically.</p>
         <p class="plan-error hint" id="planDeadlineHint" role="status" hidden></p>
+        <div>
+          <span class="field-label">Topics (optional)</span>
+          <ul id="planTopics" class="topic-edit"></ul>
+          <div class="task-form">
+            <input id="planTopicNew" type="text" maxlength="80" placeholder="e.g. Unit 3 - Waves" autocomplete="off" aria-label="New topic">
+            <button type="button" id="planTopicAdd">Add</button>
+          </div>
+        </div>
         <p class="plan-error" id="planError" role="alert"></p>
         <div class="confirm-buttons">
           <button type="button" id="planCancel">Cancel</button>

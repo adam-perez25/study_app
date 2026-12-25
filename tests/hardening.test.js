@@ -9,7 +9,7 @@ describe('window hardening', () => {
   it('refuses to navigate away or open another window', () => {
     const main = loadMain();
     let openHandler = null;
-    const contents = Object.assign(new EventEmitter(), { setWindowOpenHandler: (h) => { openHandler = h; } });
+    const contents = Object.assign(new EventEmitter(), { getURL: () => 'file:///app/src/index.html', setWindowOpenHandler: (h) => { openHandler = h; } });
     main.app.emit('web-contents-created', {}, contents);
     let prevented = false;
     contents.emit('will-navigate', { preventDefault: () => { prevented = true; } }, 'https://example.com/');

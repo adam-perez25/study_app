@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1 -Design book-in-clo
 npm test
 ```
 
-The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/app.js` into a fake browser page (jsdom) with a clock the tests control, so they run without opening Electron. They cover session planning, the running timer (switching blocks, pause, skip, ending, resuming after a crash), saved data, subjects, streaks, levels and achievements.
+The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/app.js` into a fake browser page (jsdom) with a clock the tests control, so they run without opening Electron. They cover session planning, the running timer (switching blocks, pause, skip, ending, resuming after a crash), saved data, subjects, streaks, levels, achievements, the planner and export and import.
 
 ## How it works
 
@@ -67,6 +67,7 @@ The tests use [Vitest](https://vitest.dev/) and load `src/index.html` and `src/a
 - If the computer sleeps for more than a minute during a session, the timer is paused when you come back, so the time asleep isn't counted.
 - If you close the app during a session, it asks first: end the session (the time focused so far is saved) or keep studying. If the app quits without asking (crash, battery), the session reopens paused where it stopped, so time with the app closed is never counted.
 - Tasks and any running session are saved, so closing the app doesn't lose them. Unfinished tasks carry over to your next session. Everything is stored locally in the app's own storage; there is no account, server or configuration file.
+- **Export data** in ⚙ Settings saves everything to one JSON file, and **Import data** reads such a file back, for a new computer or after reinstalling Windows. Import checks that the file really is a Study Timer backup, shows what's in it and asks before replacing your data. It doesn't work while a session is running, and a session that was open when you exported is left out.
 
 ### Planner
 
@@ -80,13 +81,19 @@ Click a day on the month calendar to choose how long to study each plan that day
 
 A subject can have several plans at once (say, an exam and a project). When you pick a subject that has plans, the start screen shows **Counts toward**. One plan is picked for you (the one with the most time planned today, otherwise the soonest deadline), and you can pick another one or **No plan**. A plan's progress is only the sessions you did for it, so the same study time never counts twice; with No plan the time still counts in your stats.
 
-Each plan shows hours studied, needed and planned, and warns when the planned hours don't cover what's needed. Past days show studied / planned, in amber when you fell short. When something is planned for today, the start screen shows a **Today's plan** card: pick one and its time, subject and plan are filled in.
+Each plan shows hours studied, needed and planned, and warns when the planned hours don't cover what's needed. Past days show studied / planned, in amber when you fell short. When something is planned for today, the start screen shows a **Today's plan** card: pick one and its time, subject and plan are filled in. The card also shows the days left.
+
+If you studied less than you had planned on earlier days, the plan says how far behind you are ("behind by 40 min"), both on its card in the planner and in Today's plan. Studying more than today's amount catches it up.
+
+A plan can have a list of topics, such as "Unit 3 - Waves". Add them in the plan form and tick them off there or under the plan's card, which shows how many are done ("3/8 topics"). When the session counts toward that plan, the start screen offers the unticked topics above the task list. Add one, and ticking the task also ticks the topic.
+
+**Planner reminders** (⚙ Settings, off by default) send a Windows notification about plans due within 7 days or that you're behind on, when the app starts or at a time you choose. You get at most one a day, and Study Timer has to be open for it.
 
 Every plan card has its own **✎ Edit** and **🗑 Delete** buttons (Delete asks first). Edit opens the plan form filled in, where you can change the name, type, deadline, hours needed, balancing and weekends. The subject can't change once the plan has study time or while a session counts toward it, and the hours needed can't go below what you already studied. Moving the deadline earlier removes the time you planned after the new date (the form says how much first), and moving it later gives a balanced plan more days.
 
 A plan is finished once you studied all its hours or its deadline has passed. It then moves to a **Finished** section (collapsed, most recent deadline first, the 5 latest shown and **Show all** for the rest) with **Add more hours** or **Extend deadline** (both open Edit), and **Clear finished…** deletes them all after asking. Finished plans are left out of Today's plan and the automatic **Counts toward** pick (a done plan is still selectable there, tagged Done), and when a session finishes a plan the Session complete screen says so.
 
-Deleting a subject deletes its plans. **Reset stats** keeps your plans and planned hours but starts their progress again.
+Deleting a subject deletes its plans. **Reset stats** keeps your plans and planned hours but starts their progress again, and earlier days no longer count as behind.
 
 ## Project layout
 
@@ -99,22 +106,12 @@ Deleting a subject deletes its plans. **Reset stats** keeps your plans and plann
 | `main.js` | Electron: opens the app window and the mini timer, and passes messages between them |
 | `preload.js` | The bridge that lets the pages talk to Electron (`window.desktop`) |
 | `assets/` | The app icon (`icon.png`, `icon.ico`) |
-| `tests/` | Vitest tests (`planning`, `session`, `stats`, `planner`) and `helpers/loadApp.js`, which loads the app into jsdom |
+| `tests/` | Vitest tests, one file per area, with `helpers/loadApp.js` (loads the app into jsdom) and `helpers/loadMain.js` (runs `main.js` against a fake Electron) |
 | `tools/make-shortcut.ps1`, `tools/make-shortcut.js` | Create the desktop and Start Menu shortcuts |
 | `tools/make-icon.ps1` | Draws the icon into `assets/` |
 
 ## Roadmap
 
-- Backup (export and import): all your data lives in one localStorage key (`study-timer-v1`), so wiping `%APPDATA%\study-timer` or changing computers loses it. Add two buttons in Settings: "Export data" saves the whole `state` as a JSON file (through a save dialog in main, like `share:save-image`), and "Import data" reads one back, checks it looks like a Study Timer backup, asks to confirm, and replaces the current data. Run the same `??=` migration after importing. Test the validation as a pure function.
-- Planner nudges: the planner only shows numbers when you open it. Show "behind by 40 min" and "3 days left" on the Today's plan card and on each plan row, using data that already exists (`planMissing`, `planStudied`, the deadline). Keep the maths in a pure function with tests, because planner reminders will reuse it.
-- Plan checklist for topics: give each plan an optional list of topics or chapters (for example "Unit 3 - Waves") that you tick off, with "3/8 topics" shown next to the time bar. Add a `topics` field to `plans` with a `??=` default and a small editor in the plan form.
-- Planner reminders: a Windows notification when the app starts, or at a time you choose, such as "Exam in 3 days, you're 2h behind". Needs a reminder setting and a check in the main process. Build it after planner nudges, which provide the "behind" calculation.
-- Pull tasks into sessions: when you start a session for a plan, offer its unticked topics as tasks for the session task list, and tick the topic off the plan when you tick the task. Build it after the plan checklist.
-
-### Later
-
-- Sync across devices: needs a server or a shared cloud folder, so it waits until the backup feature exists.
+- Sync across devices: needs a server or a shared cloud folder. Export and import already move your data by hand.
 - Plan review: when a deadline passes, show a recap with planned versus studied time and whether the plan was done or missed.
 - Ranking: a leaderboard to compare your study time with other people. It needs a login and a server, so it waits until sync exists.
-
-Suggested order: backup, planner nudges, plan checklist, planner reminders, pull tasks into sessions.

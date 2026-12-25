@@ -188,6 +188,27 @@ ipcMain.handle('share:save-image', async (_e, url, name) => {
   return true;
 });
 
+// Export and import of the app's data as a file. A real backup is far below the size limit.
+const BACKUP_MAX_BYTES = 10 * 1024 * 1024;
+const BACKUP_FILTERS = [{ name: 'Study Timer backup', extensions: ['json'] }];
+ipcMain.handle('backup:save', async (_e, text, name) => {
+  if (typeof text !== 'string' || !mainWin) return false;
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWin, {
+    defaultPath: path.join(app.getPath('documents'), path.basename(String(name))),
+    filters: BACKUP_FILTERS,
+  });
+  if (canceled || !filePath) return false;
+  fs.writeFileSync(filePath, text, 'utf8');
+  return true;
+});
+ipcMain.handle('backup:open', async () => {
+  if (!mainWin) return null;
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, { properties: ['openFile'], filters: BACKUP_FILTERS });
+  if (canceled || !filePaths?.[0]) return null;
+  if (fs.statSync(filePaths[0]).size > BACKUP_MAX_BYTES) return { error: 'That file is too big to be a Study Timer backup.' };
+  return { text: fs.readFileSync(filePaths[0], 'utf8') };
+});
+
 // Buttons on the mini timer.
 ipcMain.on('mini:command', (_e, cmd) => {
   if (cmd === 'open') {
@@ -200,9 +221,10 @@ ipcMain.on('mini:command', (_e, cmd) => {
   }
 });
 
-// The windows only show the app's own pages: no going elsewhere and no new windows.
+// The windows only show the app's own pages: no going elsewhere (reloading the page it's on is fine,
+// as after importing data) and no new windows.
 app.on('web-contents-created', (_e, contents) => {
-  contents.on('will-navigate', (e) => e.preventDefault());
+  contents.on('will-navigate', (e, url) => { if (url !== contents.getURL()) e.preventDefault(); });
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
 

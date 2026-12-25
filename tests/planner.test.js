@@ -352,7 +352,7 @@ describe("today's plan on the start screen", () => {
     app = loadApp({ saved: saved({ ...today(), history: { [day(0)]: { s1: 25 * MIN } }, planHistory: { [day(0)]: { p1: 25 * MIN } } }) });
     expect(app.$('todayPlanCard').hidden).toBe(false);
     const rows = [...app.$('todayPlanList').querySelectorAll('.tp-row')].map((r) => r.textContent);
-    expect(rows).toEqual(['Calculus exam1 h 5 min25m done', 'Lab report45 minnot started']);
+    expect(rows).toEqual(['Calculus exam1 h 5 min25m done10 days left', 'Lab report45 minnot started10 days left']);
   });
 
   it('fills in the time and subject when you pick one, and highlights it', () => {

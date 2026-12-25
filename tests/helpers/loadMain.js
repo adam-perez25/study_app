@@ -7,7 +7,8 @@ const { EventEmitter } = require('events');
 const ROOT = path.join(__dirname, '..', '..');
 
 // lock: what requestSingleInstanceLock() answers (false = another copy is already running).
-function loadMain({ lock = true } = {}) {
+function loadMain({ lock = true, dialog = {} } = {}) {
+  const handlers = {};
   const windows = [];
   const pending = []; // window events Electron would deliver later
   const calls = { quit: 0 };
@@ -46,7 +47,7 @@ function loadMain({ lock = true } = {}) {
     getName: () => 'Study Timer',
     setAppUserModelId: () => {},
   });
-  const ipcMain = Object.assign(new EventEmitter(), { handle: () => {} });
+  const ipcMain = Object.assign(new EventEmitter(), { handle: (name, fn) => { handlers[name] = fn; } });
   const area = { x: 0, y: 0, width: 1920, height: 1040 };
   const electron = {
     app,
@@ -57,7 +58,7 @@ function loadMain({ lock = true } = {}) {
       getDisplayNearestPoint: () => ({ workArea: area }),
       getCursorScreenPoint: () => ({ x: 0, y: 0 }),
     },
-    shell: {}, clipboard: {}, nativeImage: {}, dialog: {},
+    shell: {}, clipboard: {}, nativeImage: {}, dialog,
   };
 
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8'), {
@@ -69,6 +70,7 @@ function loadMain({ lock = true } = {}) {
 
   return {
     app, ipcMain, windows, calls,
+    invoke: (name, ...args) => handlers[name]({}, ...args), // what ipcRenderer.invoke reaches
     ready: () => new Promise((resolve) => setImmediate(resolve)),
     flush: () => { while (pending.length) pending.shift()(); },
   };
