@@ -626,7 +626,8 @@ function initSession() {
   $('pauseBtn').addEventListener('click', togglePause);
   $('skipBtn').addEventListener('click', skipBlock);
   // A button clicked with the mouse (detail > 0) gives the focus back, so Space keeps meaning pause.
-  $('session').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });
+  // In the capture phase, before the button opens a popup, which would return the focus to it on closing.
+  $('session').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); }, true);
 
   // Mini timer: only available in the desktop app, not in a plain browser.
   if (window.desktop) {

@@ -56,6 +56,18 @@ describe('the Space key', () => {
     expect(app.window.document.activeElement).not.toBe(btn);
   });
 
+  // A popup gives the focus back to whatever had it when it opened.
+  it('lets the focus go before a popup opened by a mouse click takes note of it', () => {
+    start();
+    const btn = app.$('endBtn');
+    let focusedAtOpen = null;
+    app.$('confirmDialog').showModal = function () { focusedAtOpen = app.window.document.activeElement; this.open = true; };
+    btn.focus();
+    btn.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(app.$('confirmDialog').open).toBe(true);
+    expect(focusedAtOpen).not.toBe(btn);
+  });
+
   it('keeps the focus on a button pressed with the keyboard', () => {
     start();
     const btn = app.$('pauseBtn');
