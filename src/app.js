@@ -446,7 +446,11 @@ function tick() {
   const s = state.session;
   if (!s) return;
 
-  // Catch up on any blocks that finished (e.g. while the laptop was asleep).
+  // A running timer that wasn't looked at for over a minute means the laptop slept: stop the clock where
+  // the app was last running, so the time asleep isn't counted as study.
+  freezeStaleSession(60000);
+
+  // Catch up on any blocks that finished since the last tick.
   let advanced = false;
   while (s.pausedRemaining == null && Date.now() >= s.endsAt) {
     if (s.index >= s.blocks.length - 1) return finishSession();
@@ -543,6 +547,7 @@ function togglePause() {
   } else {
     s.pausedRemaining = s.endsAt - Date.now();
   }
+  s.lastSeen = Date.now(); // you're here: what came before isn't a gap in the running time
   save();
   tick();
 }
@@ -2538,9 +2543,9 @@ renderTodayCard();
 if (!state.session) checkAchievements();
 // A session saved while the app wasn't running (crash, battery died): stop the clock where the
 // app last was, so time spent with the app closed isn't counted as study. It reopens paused.
-function freezeStaleSession() {
+function freezeStaleSession(staleMs = 30000) {
   const s = state.session;
-  if (s.pausedRemaining != null || !s.lastSeen || Date.now() - s.lastSeen < 30000) return;
+  if (s.pausedRemaining != null || !s.lastSeen || Date.now() - s.lastSeen < staleMs) return;
   while (s.lastSeen >= s.endsAt && s.index < s.blocks.length - 1) {
     creditFocus(s.blocks[s.index].min * 60000);
     s.index++;

@@ -44,7 +44,7 @@ describe('blocks switching over time', () => {
     expect(focusToday(app)).toBe(25 * MIN);
   });
 
-  it('catches up on several blocks at once (e.g. after the laptop slept) and finishes the session', () => {
+  it('runs through every block and finishes the session', () => {
     app = startOneHour();
     app.advance(2 * 60 * MIN);
     expect(app.state.session).toBeNull();
