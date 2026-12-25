@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('desktop', {
   copyImage: (dataUrl) => ipcRenderer.send('share:copy-image', dataUrl),
   copyText: (text) => ipcRenderer.send('share:copy-text', text),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('share:save-image', dataUrl, name), // resolves true once saved
+  saveBackup: (text, name) => ipcRenderer.invoke('backup:save', text, name), // resolves true once saved
+  openBackup: () => ipcRenderer.invoke('backup:open'), // { text }, { error } or null if cancelled
   // Mini timer
   onTimer: (cb) => ipcRenderer.on('timer', (_e, snapshot) => cb(snapshot)),
   sendCommand: (cmd) => ipcRenderer.send('mini:command', cmd),

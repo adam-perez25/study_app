@@ -218,6 +218,8 @@ body.paused .time { opacity: .5; }
 .top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .top h1 { margin: 0; }
 
+.data-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.data-buttons + input + .summary + .summary { margin-bottom: 14px; }
 .row-buttons { display: flex; gap: 8px; }
 .row-buttons button { flex: 1; }
 

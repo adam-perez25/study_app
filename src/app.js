@@ -2617,6 +2617,114 @@ function initSettings() {
   });
 }
 
+// ---------- Export and import ----------
+
+const BACKUP_VERSION = 1;
+
+// The whole saved data as the text of a backup file.
+function makeBackup() {
+  return JSON.stringify({ app: 'study-timer', version: BACKUP_VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2);
+}
+
+// What each part of a backup has to look like. The app puts ids, colours and types into its HTML and keys its
+// data by them, so a file that was edited or isn't ours must not get through.
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string';
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isDay = (v) => isText(v) && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isId = (v) => isText(v) && /^[\w.-]{1,60}$/.test(v) && !(v in {}); // not "__proto__" and friends
+const maybe = (check) => (v) => v === undefined || v === null || check(v);
+const listOf = (check) => (v) => Array.isArray(v) && v.every(check);
+const mapOf = (keyCheck, check) => (v) => isObj(v) && Object.entries(v).every(([k, x]) => keyCheck(k) && check(x));
+const shape = (fields) => (v) => isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));
+
+const BACKUP_PARTS = {
+  settings: shape({ theme: maybe(isText), subjectId: maybe(isId), planId: maybe(isId), sound: maybe(isObj) }),
+  tasks: listOf(shape({ id: (v) => isNum(v) || isId(v), text: isText, done: maybe((v) => typeof v === 'boolean') })),
+  history: maybe(mapOf(isDay, (v) => isNum(v) || mapOf(isId, isNum)(v))), // a plain number in old versions
+  sessionCount: maybe(isNum),
+  sessionLog: maybe(listOf(isDay)),
+  subjects: maybe(listOf(shape({ id: isId, name: isText, color: (v) => Number.isInteger(v) && v >= 0 && v < SUBJECT_COLORS }))),
+  achievements: maybe(mapOf(isId, isText)),
+  records: maybe(mapOf(isId, isNum)),
+  plans: maybe(listOf(shape({
+    id: isId, name: isText, type: (v) => v === 'Exam' || v === 'Project', subjectId: isId,
+    created: isDay, deadline: isDay, needMin: isNum, pinned: maybe(listOf(isDay)),
+  }))),
+  daysOff: maybe(listOf(isDay)),
+  planned: maybe(mapOf(isDay, mapOf(isId, isNum))),
+  planHistory: maybe(mapOf(isDay, mapOf(isId, isNum))),
+};
+
+// Reads a backup file: { data } ready to be saved, or { error } saying why it can't be used.
+function parseBackup(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { file = null; }
+  if (!isObj(file) || file.app !== 'study-timer' || !isObj(file.data)) return { error: 'That file isn’t a Study Timer backup.' };
+  if (file.version !== BACKUP_VERSION) return { error: 'That backup was made by a newer version of Study Timer. Update the app first.' };
+  const bad = Object.keys(BACKUP_PARTS).filter((part) => !BACKUP_PARTS[part](file.data[part]));
+  if (bad.length) return { error: `That backup is damaged (${bad.join(', ')}), so nothing was changed.` };
+  return { data: { ...file.data, session: null } }; // a session from another time can't be picked up again
+}
+
+function dataStatus(text) { $('dataStatus').textContent = text; }
+function reloadApp() { location.reload(); } // starts again from the saved data, running the usual upgrades
+
+async function exportData() {
+  const name = `study-timer-backup-${todayKey()}.json`;
+  if (window.desktop) {
+    try {
+      if (await window.desktop.saveBackup(makeBackup(), name)) dataStatus('Data exported.');
+    } catch { dataStatus('Couldn’t save the file.'); }
+  } else {
+    const a = document.createElement('a');
+    a.href = `data:application/json;charset=utf-8,${encodeURIComponent(makeBackup())}`;
+    a.download = name;
+    a.click();
+  }
+}
+
+// Replaces everything with the backup's data, after asking. The data replaced stays in storage, just in case.
+async function restoreBackup(text) {
+  const { data, error } = parseBackup(text);
+  if (error) return dataStatus(error);
+  const count = (list, word) => `${(list || []).length} ${word}${(list || []).length === 1 ? '' : 's'}`;
+  const ok = await askConfirm({
+    title: 'Replace your data with this backup?',
+    text: `The backup has ${count(data.subjects?.filter((s) => !s.deleted), 'subject')}, ${count(data.plans, 'plan')} and ` +
+      `${count(data.sessionLog, 'completed session')}. Everything in the app now is replaced by it.`,
+    yes: 'Replace my data',
+    no: 'Cancel',
+  });
+  if (!ok) return;
+  if (state.session) return dataStatus('Finish your session first.');
+  try {
+    const current = localStorage.getItem(STORAGE_KEY);
+    if (current) localStorage.setItem(`${STORAGE_KEY}-before-import`, current);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch { return dataStatus('Couldn’t save the imported data, so nothing was changed.'); }
+  reloadApp();
+}
+
+function initData() {
+  $('exportDataBtn').addEventListener('click', exportData);
+  $('importDataBtn').addEventListener('click', async () => {
+    dataStatus('');
+    if (state.session) return dataStatus('Finish your session before importing.');
+    if (!window.desktop) return $('importFile').click();
+    try {
+      const file = await window.desktop.openBackup();
+      if (file?.error) dataStatus(file.error);
+      else if (file) restoreBackup(file.text);
+    } catch { dataStatus('Couldn’t open the file.'); }
+  });
+  $('importFile').addEventListener('change', async () => {
+    const [file] = $('importFile').files;
+    $('importFile').value = ''; // so choosing the same file again counts
+    if (file) restoreBackup(await file.text());
+  });
+}
+
 // ---------- A new day ----------
 
 // The app can stay open past midnight; coming back to it, the screen has to move to the new day.
@@ -2654,6 +2762,7 @@ initStats();
 initPlanner();
 initShare();
 initSettings();
+initData();
 initSound();
 renderTasks();
 renderTodayCard();

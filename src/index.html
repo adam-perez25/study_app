@@ -358,6 +358,13 @@
 
       <div class="card">
         <h2>Data</h2>
+        <div class="data-buttons">
+          <button id="exportDataBtn">Export data</button>
+          <button id="importDataBtn">Import data</button>
+        </div>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+        <p class="summary" id="dataStatus" role="status"></p>
+        <p class="summary">Export saves everything in the app to one file. Import replaces what’s here with such a file, for example on a new computer.</p>
         <button id="resetStatsBtn" class="danger">Reset stats</button>
         <p class="summary">Deletes your study history, streak, level, session count and achievements. Tasks, subjects and settings stay.</p>
       </div>
